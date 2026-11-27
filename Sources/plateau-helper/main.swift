@@ -20,6 +20,9 @@ func log(_ s: String) { print("\(iso.string(from: Date())) \(s)") }
 final class NativeLimit {
   static let domain = "com.apple.smartcharging.topoffprotection" as CFString
   static let keys = ["enabled", "mclLimitValue", "MCLFeatureState"]
+  /// Temporary overrides macOS keeps for itself (for example after "Charge to Full Now").
+  /// While one is set, macOS charges past the limit, so they are cleared when Plateau sets a limit.
+  static let overrideKeys = ["MCLOverridenUntilDate", "MCLTempDisabledUntilDate"]
   private(set) var applied: NativeTarget?
 
   private func get(_ k: String) -> CFPropertyList? {
@@ -42,7 +45,7 @@ final class NativeLimit {
   }
 
   func current() -> String {
-    Self.keys.map { "\($0)=\(get($0).map { "\($0)" } ?? "nil")" }.joined(separator: " ")
+    (Self.keys + Self.overrideKeys).map { "\($0)=\(get($0).map { "\($0)" } ?? "nil")" }.joined(separator: " ")
   }
 
   /// Returns an error message, or nil on success.
@@ -55,6 +58,7 @@ final class NativeLimit {
       set("enabled", kCFBooleanFalse)                  // Optimized Battery Charging would fight the limit
       set("mclLimitValue", NSNumber(value: n))
       set("MCLFeatureState", NSNumber(value: 1))
+      for k in Self.overrideKeys where get(k) != nil { log("clearing macOS override \(k)=\(get(k)!)"); set(k, nil) }
     case .off:
       backupIfNeeded()
       set("MCLFeatureState", NSNumber(value: 0))
@@ -101,6 +105,33 @@ final class Hardware {
   }
 }
 
+// MARK: Idle-sleep guard
+
+/// Holds a PreventUserIdleSystemSleep assertion while the charge is at the limit and still charging,
+/// or while running on battery down to it. Asleep, the helper can't stop macOS from charging past the
+/// limit. The display can still sleep, and closing the lid still sleeps the Mac.
+final class SleepGuard {
+  private var id: IOPMAssertionID = 0
+  private(set) var held = false
+
+  func set(_ on: Bool) {
+    guard on != held else { return }
+    if dryRun { log("[dry-run] sleep guard \(on ? "on" : "off")"); held = on; return }
+    if on {
+      let r = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
+                                          IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                                          "Plateau: keeping the battery at its charge limit" as CFString, &id)
+      guard r == kIOReturnSuccess else { log("error: could not hold idle sleep (\(r))"); return }
+      held = true
+      log("sleep guard on (idle sleep held while at the charge limit)")
+    } else {
+      IOPMAssertionRelease(id)
+      held = false
+      log("sleep guard off")
+    }
+  }
+}
+
 // MARK: Daemon
 
 final class Daemon {
@@ -109,6 +140,8 @@ final class Daemon {
   var configStamp: Date?
   let native = NativeLimit()
   let hw = Hardware()
+  let sleepGuard = SleepGuard()
+  var nativeUnreliable = false
   var errors: [String] = []
   var lastLogged = ""
 
@@ -129,9 +162,22 @@ final class Daemon {
     guard let b = BatteryReader.read() else { writeStatus(summary: "No battery found", decision: nil); return }
     let d = Policy.step(config: config, battery: b, state: &state)
     var errs: [String] = []
+    if state.nativeUnreliable != nativeUnreliable {
+      nativeUnreliable = state.nativeUnreliable
+      if nativeUnreliable {
+        // Log what macOS has stored and write the limit again, in case macOS dropped it.
+        log("macOS is charging past its own limit at \(b.percent)%: \(native.current())")
+        if let e = native.apply(d.native, force: true) { errs.append(e) }
+      } else {
+        log("macOS is holding the limit by itself again")
+      }
+    }
     if let e = native.apply(d.native) { errs.append(e) }
+    if d.adapterCut != hw.adapterIsCut { log("adapter signals before switching: \(b.adapterSignals)") }
     if let e = hw.setAdapterCut(d.adapterCut) { errs.append(e) }
     if let e = hw.setLED(d.led) { errs.append(e) }
+    sleepGuard.set(d.preventSleep)
+    if let until = state.lockoutUntil { errs.append(Policy.lockoutSummary(until)) }
     errors = errs
     let line = "\(b.percent)% \(b.pluggedIn ? "AC" : "batt")\(b.charging ? " charging" : "") -> \(d.summary) [\(d.native), cut=\(d.adapterCut)]"
     if line != lastLogged { log("(\(why)) \(line)"); lastLogged = line }
@@ -143,7 +189,8 @@ final class Daemon {
     let st = HelperStatus(helperVersion: plateauHelperVersion, updated: Date(), mode: state.mode.rawValue, summary: summary,
                           nativeTarget: decision?.native.description ?? "-", adapterCut: decision?.adapterCut ?? false,
                           heatPaused: state.heatPaused, holdUntil: state.holdUntil,
-                          adapterControl: hw.hasAdapterKey, ledControl: hw.hasLEDKey, errors: errors)
+                          adapterControl: hw.hasAdapterKey, ledControl: hw.hasLEDKey, errors: errors,
+                          sleepHeld: sleepGuard.held, nativeUnreliable: state.nativeUnreliable)
     if let data = try? JSON.encoder().encode(st) {
       FileManager.default.createFile(atPath: Paths.status + ".tmp", contents: data, attributes: [.posixPermissions: 0o644])
       _ = rename(Paths.status + ".tmp", Paths.status)
@@ -159,6 +206,7 @@ final class Daemon {
   func shutdown(_ why: String) {
     log("stopping (\(why))")
     releaseAdapter(why)
+    sleepGuard.set(false)
     _ = hw.setLED(.system, force: true)
     // The macOS limit is deliberately kept: macOS enforces it even while the helper is not running.
     writeStatus(summary: "Helper stopped", decision: nil)

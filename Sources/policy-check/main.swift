@@ -5,9 +5,13 @@ var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
   print(ok ? "  ok  \(name)" : "FAIL  \(name) \(detail())"); if !ok { failures += 1 }
 }
-func bat(_ p: Int, plugged: Bool = true, charging: Bool = false, full: Bool = false, temp: Double? = 30) -> BatteryInfo {
-  var b = BatteryInfo(percent: p, pluggedIn: plugged, charging: charging, fullyCharged: full); b.temperature = temp; return b
+func bat(_ p: Int, plugged: Bool = true, charging: Bool = false, full: Bool = false, temp: Double? = 30,
+         attached: Bool? = nil) -> BatteryInfo {
+  var b = BatteryInfo(percent: p, pluggedIn: plugged, charging: charging, fullyCharged: full); b.temperature = temp
+  b.adapterAttached = attached ?? plugged; return b
 }
+/// What macOS reports while Plateau has the adapter switched off: "not connected", but the charger is there.
+func cutBat(_ p: Int) -> BatteryInfo { bat(p, plugged: false, attached: true) }
 let t0 = Date(timeIntervalSince1970: 2_000_000_000)
 
 do { // native limit holds: no adapter cut
@@ -33,7 +37,7 @@ do { // macOS ignores a 60% limit -> fallback band [55, 60]
   var s = PolicyState(); var c = Config(); c.limit = 60; c.sailing = 5
   var d = Policy.step(config: c, battery: bat(61, charging: true), state: &s, now: t0)
   check("gives macOS time to apply the limit", !d.adapterCut, "\(d)")
-  d = Policy.step(config: c, battery: bat(61, charging: true), state: &s, now: t0.addingTimeInterval(181))
+  d = Policy.step(config: c, battery: bat(61, charging: true), state: &s, now: t0.addingTimeInterval(61))
   check("fallback cuts when macOS keeps charging past limit", d.adapterCut && d.summary == "Discharging to 55%", "\(d)")
   d = Policy.step(config: c, battery: bat(58), state: &s, now: t0)
   check("fallback keeps cut inside band", d.adapterCut)
@@ -93,6 +97,81 @@ do { // limit 100 = no limit
   var s = PolicyState(); var c = Config(); c.limit = 100
   let d = Policy.step(config: c, battery: bat(97, charging: true), state: &s, now: t0)
   check("100% means native limit off", d.native == .off && !d.adapterCut, "\(d)")
+}
+do { // regression (27 Nov 2026): cutting the adapter made macOS report "unplugged", and the helper
+     // reconnected it every second. The charger must stay off until the bottom of the band.
+  var s = PolicyState(); let c = Config()
+  var t = t0
+  var d = Policy.step(config: c, battery: bat(81, charging: true), state: &s, now: t)
+  t += 61; d = Policy.step(config: c, battery: bat(83, charging: true), state: &s, now: t)
+  check("fallback cuts after 60 s of charging past the limit", d.adapterCut, "\(d)")
+  var flips = 0; var last = true
+  for i in 1...300 {   // five minutes of 1 s ticks while macOS says "not connected"
+    t += 1; d = Policy.step(config: c, battery: cutBat(i < 200 ? 83 : 76), state: &s, now: t)
+    if d.adapterCut != last { flips += 1; last = d.adapterCut }
+  }
+  check("adapter stays off while cut although macOS reports unplugged", flips == 0 && d.adapterCut, "flips=\(flips) \(d)")
+  t += 1; d = Policy.step(config: c, battery: cutBat(75), state: &s, now: t)
+  check("reconnects at the bottom of the band", !d.adapterCut, "\(d)")
+}
+do { // a real unplug while cut releases the adapter switch
+  var s = PolicyState(); let c = Config()
+  var d = Policy.step(config: c, battery: bat(95), state: &s, now: t0)
+  check("cut above limit", d.adapterCut)
+  d = Policy.step(config: c, battery: bat(94, plugged: false, attached: false), state: &s, now: t0.addingTimeInterval(5))
+  check("real unplug releases the adapter", !d.adapterCut && s.cut == nil && d.summary == "On battery", "\(d)")
+}
+do { // if the plug readings are wrong, the switch is rate-limited, then locked out
+  var s = PolicyState(); let c = Config()
+  var t = t0; var cuts = 0; var last = false
+  for _ in 0..<900 {   // 15 minutes of 1 s ticks, readings flipping like on 27 Nov
+    let b = last ? bat(89, plugged: false, attached: false) : bat(89)
+    let d = Policy.step(config: c, battery: b, state: &s, now: t)
+    if d.adapterCut && !last { cuts += 1 }
+    last = d.adapterCut; t += 1
+  }
+  check("at most \(Policy.flapMaxCuts - 1) cuts, then lockout", cuts == Policy.flapMaxCuts - 1 && s.lockoutUntil != nil, "cuts=\(cuts)")
+  let d = Policy.step(config: c, battery: bat(89), state: &s, now: t)
+  check("lockout keeps the Mac on the charger", !d.adapterCut && d.summary.hasPrefix("Adapter control paused"), "\(d)")
+  let later = Policy.step(config: c, battery: bat(89), state: &s, now: t0.addingTimeInterval(Policy.lockoutDuration + 900))
+  check("lockout ends", later.adapterCut && s.lockoutUntil == nil, "\(later)")
+}
+do { // cooldown between reconnecting and cutting again
+  var s = PolicyState(); let c = Config()
+  _ = Policy.step(config: c, battery: bat(81), state: &s, now: t0)
+  _ = Policy.step(config: c, battery: cutBat(80), state: &s, now: t0.addingTimeInterval(60))
+  var d = Policy.step(config: c, battery: bat(81), state: &s, now: t0.addingTimeInterval(70))
+  check("no new cut within the cooldown", !d.adapterCut && d.summary.hasPrefix("Waiting"), "\(d)")
+  d = Policy.step(config: c, battery: bat(81), state: &s, now: t0.addingTimeInterval(95))
+  check("cuts again after the cooldown", d.adapterCut, "\(d)")
+}
+do { // once macOS has ignored its limit, Plateau stops the charge right at the limit
+  var s = PolicyState(); let c = Config()
+  var t = t0
+  _ = Policy.step(config: c, battery: bat(81, charging: true), state: &s, now: t)
+  t += 61; _ = Policy.step(config: c, battery: bat(81, charging: true), state: &s, now: t)
+  check("learns that macOS ignores the limit", s.nativeUnreliable)
+  t += 600; _ = Policy.step(config: c, battery: cutBat(75), state: &s, now: t)
+  t += 60; var d = Policy.step(config: c, battery: bat(76, charging: true), state: &s, now: t)
+  check("charges again from the bottom of the band", !d.adapterCut, "\(d)")
+  t += 300; d = Policy.step(config: c, battery: bat(80, charging: true), state: &s, now: t)
+  check("cuts at the limit without waiting again", d.adapterCut, "\(d)")
+  var s2 = PolicyState(); s2.nativeUnreliable = true
+  _ = Policy.step(config: c, battery: bat(80), state: &s2, now: t0)
+  _ = Policy.step(config: c, battery: bat(80), state: &s2, now: t0.addingTimeInterval(Policy.nativeTrustAfter))
+  check("trusts macOS again after it holds the limit", !s2.nativeUnreliable)
+}
+do { // idle sleep is held only while it matters
+  var s = PolicyState(); let c = Config()
+  check("no sleep hold far below the limit", !Policy.step(config: c, battery: bat(60, charging: true), state: &s, now: t0).preventSleep)
+  check("sleep held when charging near the limit", Policy.step(config: c, battery: bat(79, charging: true), state: &s, now: t0).preventSleep)
+  check("no sleep hold when macOS holds the limit", !Policy.step(config: c, battery: bat(80), state: &s, now: t0).preventSleep)
+  check("no sleep hold on battery", !Policy.step(config: c, battery: bat(85, plugged: false), state: &s, now: t0).preventSleep)
+  var s2 = PolicyState()
+  let d = Policy.step(config: c, battery: bat(90), state: &s2, now: t0)
+  check("sleep held while discharging to the limit", d.adapterCut && d.preventSleep, "\(d)")
+  var full = Config(); full.limit = 100; var s3 = PolicyState()
+  check("no sleep hold without a limit", !Policy.step(config: full, battery: bat(99, charging: true), state: &s3, now: t0).preventSleep)
 }
 print(failures == 0 ? "\nAll policy checks passed." : "\n\(failures) check(s) failed.")
 exit(failures == 0 ? 0 : 1)

@@ -22,6 +22,14 @@ public struct PolicyState: Equatable {
   public var heatPauseLevel: Int? = nil
   public var overLimitSince: Date? = nil
   public var lastCommandID: String? = nil
+  /// macOS was seen charging past its own limit. Plateau then steps in at the limit without waiting again.
+  public var nativeUnreliable = false
+  /// Since when macOS has been holding the charge at the limit by itself (used to trust it again).
+  public var nativeHoldSince: Date? = nil
+  /// Adapter-switch protection: recent cut starts, last release, and a lockout if the switch keeps flipping.
+  public var cutStarts: [Date] = []
+  public var lastRelease: Date? = nil
+  public var lockoutUntil: Date? = nil
   public init() {}
 }
 
@@ -30,6 +38,8 @@ public struct Decision: Equatable {
   public var adapterCut: Bool
   public var led: LEDMode
   public var summary: String
+  /// Keep the Mac from idle-sleeping, so the helper is awake to stop charging at the limit.
+  public var preventSleep = false
 }
 
 public enum Policy {
@@ -40,11 +50,65 @@ public enum Policy {
   /// Commands older than this are ignored (stops a stale command re-running after a reboot).
   public static let commandTTL: TimeInterval = 120
   /// How long macOS may keep charging past the limit before Plateau takes over with the adapter.
-  public static let fallbackGrace: TimeInterval = 180
+  public static let fallbackGrace: TimeInterval = 60
+  /// How long macOS must hold the limit by itself before Plateau trusts it again.
+  public static let nativeTrustAfter: TimeInterval = 600
+  /// Minimum time between reconnecting the adapter and cutting it again.
+  public static let cutCooldown: TimeInterval = 30
+  /// More than `flapMaxCuts` cuts within `flapWindow` means the plug state can't be trusted:
+  /// adapter control is then paused for `lockoutDuration` and the Mac stays on the charger.
+  public static let flapWindow: TimeInterval = 600
+  public static let flapMaxCuts = 6
+  public static let lockoutDuration: TimeInterval = 1800
 
-  public static func step(config raw: Config, battery b: BatteryInfo, state s: inout PolicyState, now: Date = Date()) -> Decision {
+  public static func step(config raw: Config, battery: BatteryInfo, state s: inout PolicyState, now: Date = Date()) -> Decision {
     let c = raw.sanitized()
+    var b = battery
+    // While Plateau has the adapter switched off, macOS reports the charger as disconnected.
+    // Use the physical adapter signals instead, or the helper would reconnect it straight away.
+    if s.cut != nil, !b.pluggedIn, b.adapterAttached { b.pluggedIn = true }
 
+    let wasCut = s.cut != nil
+    var d = decide(c, b, &s, now)
+    guardAdapterSwitch(&d, c, b, &s, now, wasCut: wasCut)
+    return d
+  }
+
+  /// Rate-limits the adapter switch so a wrong reading can never make it flip on and off.
+  private static func guardAdapterSwitch(_ d: inout Decision, _ c: Config, _ b: BatteryInfo, _ s: inout PolicyState,
+                                         _ now: Date, wasCut: Bool) {
+    if let until = s.lockoutUntil, now >= until { s.lockoutUntil = nil }
+    s.cutStarts.removeAll { now.timeIntervalSince($0) >= flapWindow }
+
+    if d.adapterCut && !wasCut {
+      var denied: String? = nil
+      if let until = s.lockoutUntil {
+        denied = lockoutSummary(until)
+      } else if let r = s.lastRelease, now.timeIntervalSince(r) < cutCooldown {
+        denied = "Waiting \(Int((cutCooldown - now.timeIntervalSince(r)).rounded(.up))) s before switching the adapter"
+      } else if s.cutStarts.count + 1 >= flapMaxCuts {
+        s.lockoutUntil = now.addingTimeInterval(lockoutDuration)
+        denied = lockoutSummary(s.lockoutUntil!)
+      } else {
+        s.cutStarts.append(now)
+      }
+      if let msg = denied {
+        s.cut = nil
+        d.adapterCut = false
+        d.preventSleep = false
+        d.led = c.magsafeLED && b.pluggedIn ? (b.charging ? .orange : .green) : .system
+        d.summary = msg
+      }
+    }
+    if wasCut && !d.adapterCut { s.lastRelease = now }
+  }
+
+  public static func lockoutSummary(_ until: Date) -> String {
+    let f = DateFormatter(); f.dateFormat = "HH:mm"
+    return "Adapter control paused until \(f.string(from: until)): the charger state kept changing"
+  }
+
+  private static func decide(_ c: Config, _ b: BatteryInfo, _ s: inout PolicyState, _ now: Date) -> Decision {
     // 1. One-shot commands from the app.
     if let id = c.commandID, id != s.lastCommandID {
       s.lastCommandID = id
@@ -58,9 +122,12 @@ public enum Policy {
       }
     }
 
-    // 2. Switched off: give charging back to macOS.
+    // 2. Switched off: give charging back to macOS (the adapter-switch protection is kept).
     guard c.enabled else {
-      let keep = s.lastCommandID; s = PolicyState(); s.lastCommandID = keep
+      let keep = s
+      s = PolicyState()
+      s.lastCommandID = keep.lastCommandID
+      s.cutStarts = keep.cutStarts; s.lastRelease = keep.lastRelease; s.lockoutUntil = keep.lockoutUntil
       return Decision(native: .system, adapterCut: false, led: .system, summary: "Paused: macOS manages charging")
     }
 
@@ -126,10 +193,15 @@ public enum Policy {
                       summary: cut ? "Running on battery (manual)" : (b.pluggedIn ? "Run on battery: stopped at \(safetyFloor)%" : "On battery"))
     }
 
-    // Track how long macOS has been charging past the limit.
+    // Is macOS honouring its own limit? Track how long it has been charging past it…
     if b.pluggedIn && b.charging && L < 100 && b.percent > L { s.overLimitSince = s.overLimitSince ?? now }
     else { s.overLimitSince = nil }
-    let nativeIgnored = s.overLimitSince.map { now.timeIntervalSince($0) >= fallbackGrace } ?? false
+    if let since = s.overLimitSince, now.timeIntervalSince(since) >= fallbackGrace { s.nativeUnreliable = true }
+    // …and trust it again once it has held the charge at the limit by itself for a while.
+    if b.pluggedIn && !b.charging && s.cut == nil && L < 100 && b.percent >= L - 1 {
+      s.nativeHoldSince = s.nativeHoldSince ?? now
+      if now.timeIntervalSince(s.nativeHoldSince!) >= nativeTrustAfter { s.nativeUnreliable = false }
+    } else { s.nativeHoldSince = nil }
 
     // Hold the adapter cut with hysteresis; otherwise decide whether to start.
     if !canCut || L >= 100 { s.cut = nil }
@@ -138,13 +210,22 @@ public enum Policy {
     case .fallback?: if b.percent <= L - c.sailing { s.cut = nil }
     case .manual?, .calibration?: s.cut = nil
     case nil:
-      if canCut && L < 100 && b.percent > L {
-        // macOS still charging above the limit means it isn't honouring it: fall back to cycling the adapter.
-        if nativeIgnored { s.cut = .fallback }
-        else if !b.charging && c.dischargeAboveLimit { s.cut = .aboveLimit }
+      if canCut && L < 100 && b.charging {
+        // macOS charging past the limit: it isn't honouring it, so stop the charge with the adapter.
+        // Once that has been seen, act as soon as the limit is reached instead of waiting again.
+        if s.nativeUnreliable ? b.percent >= L : (s.overLimitSince.map { now.timeIntervalSince($0) >= fallbackGrace } ?? false) {
+          s.cut = .fallback
+        }
+      } else if canCut && L < 100 && !b.charging && c.dischargeAboveLimit && b.percent > L {
+        s.cut = .aboveLimit
       }
     }
     let cut = s.cut != nil
+
+    // Keep the Mac awake (display may still sleep) while the charge is at or near the limit and charging,
+    // or while running on battery down to it: asleep, nothing would stop macOS from charging past the limit.
+    let nearLimit = b.pluggedIn && b.charging && L < 100 && b.percent >= L - 2
+    let preventSleep = cut || nearLimit
 
     let summary: String
     if !b.pluggedIn { summary = "On battery" }
@@ -154,6 +235,6 @@ public enum Policy {
     else if L >= 100 { summary = b.fullyCharged ? "Fully charged" : "Not charging" }
     else if b.percent >= L - 1 { summary = "Holding at \(L)%" }
     else { summary = "Not charging" }
-    return Decision(native: native, adapterCut: cut, led: led(cut: cut), summary: summary)
+    return Decision(native: native, adapterCut: cut, led: led(cut: cut), summary: summary, preventSleep: preventSleep)
   }
 }

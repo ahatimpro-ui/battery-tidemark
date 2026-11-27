@@ -21,7 +21,10 @@ macOS 27 removed the old SMC keys that charge limiters used to switch charging o
 
 1. **macOS's own charge limit.** The helper sets the built-in limiter (the one in System Settings → Battery) to your percentage. macOS enforces it, including while the Mac is asleep or shut down.
 2. **The adapter switch (SMC `CHIE`).** This runs the Mac on battery while it's plugged in, and is used for discharging, *Run on battery* and calibration.
-3. **Fallback.** macOS may ignore some limits, especially below 80%. If it keeps charging past your limit for 3 minutes, Plateau keeps the battery in a band instead. It switches the adapter off at the limit and back on a few percent lower, a gap you set in Options.
+3. **Fallback.** macOS may ignore its limit, especially below 80%. If it keeps charging past your limit for 60 seconds, Plateau keeps the battery in a band instead. It switches the adapter off at the limit and back on a few percent lower, a gap you set in Options. Once macOS has ignored the limit, Plateau steps in as soon as the limit is reached. It trusts macOS again after macOS has held the limit by itself for 10 minutes.
+4. **Staying awake at the limit.** While the battery is charging within 2% of the limit, or running on battery down to it, the helper keeps the Mac from idle-sleeping, because asleep nothing could stop macOS from charging past the limit. The display still sleeps, and closing the lid still sleeps the Mac.
+
+Only macOS's own limit gives a true hold, where the Mac runs on the charger and the battery neither charges nor discharges. Macs on macOS 27 no longer have an SMC key that blocks charging, so the fallback has to run on battery for a few percent.
 
 ## Safety
 
@@ -31,6 +34,8 @@ The helper is small and runs as root (`/Library/PrivilegedHelperTools/local.plat
 - when the helper stops
 - at 10% battery
 - when the charger is unplugged
+
+While the adapter is switched off, macOS reports the charger as disconnected. The helper checks the physical adapter readings (`AppleRawExternalConnected`, adapter details, SMC `AC-W`) instead, so it doesn't reconnect it straight away. The adapter switch is also rate-limited. After reconnecting, the helper waits at least 30 seconds before switching it off again. If it switches it off more than 5 times in 10 minutes, adapter control pauses for 30 minutes and the Mac stays on the charger.
 
 **Remove helper** (in the ••• menu) puts back the charge settings you had in System Settings before Plateau.
 

@@ -16,6 +16,11 @@ public struct BatteryInfo: Equatable {
   public var systemLoadMW: Int = 0          // what the Mac itself uses
   public var minutesRemaining: Int? = nil
   public var temperature: Double? = nil     // °C
+  /// A charger is physically attached, even while Plateau has switched its power off
+  /// (macOS then reports `ExternalConnected = No`).
+  public var adapterAttached: Bool = false
+  /// The raw readings behind `adapterAttached`, for the helper log.
+  public var adapterSignals: String = ""
 
   public init(percent: Int, pluggedIn: Bool, charging: Bool, fullyCharged: Bool) {
     self.percent = percent; self.pluggedIn = pluggedIn; self.charging = charging; self.fullyCharged = fullyCharged
@@ -42,13 +47,20 @@ public enum BatteryReader {
     guard let pct = int("CurrentCapacity") else { return nil }
     var b = BatteryInfo(percent: min(max(pct, 0), 100), pluggedIn: bool("ExternalConnected"),
                         charging: bool("IsCharging"), fullyCharged: bool("FullyCharged"))
+    b.adapterAttached = b.pluggedIn
     b.voltageMV = int("Voltage") ?? 0
     b.amperageMA = int("Amperage") ?? 0
     b.cycleCount = int("CycleCount") ?? 0
     let bd = d["BatteryData"] as? [String: Any] ?? [:]
     b.designCapacity = int("DesignCapacity") ?? int("DesignCapacity", in: bd) ?? 0
     b.fullChargeCapacity = int("AppleRawMaxCapacity") ?? int("AppleRawMaxCapacity", in: bd) ?? int("FullChargeCapacity", in: bd) ?? 0
-    if let a = d["AdapterDetails"] as? [String: Any] { b.adapterWatts = int("Watts", in: a) ?? 0 }
+    var family = 0
+    if let a = d["AdapterDetails"] as? [String: Any] { b.adapterWatts = int("Watts", in: a) ?? 0; family = int("FamilyCode", in: a) ?? 0 }
+    // Physical adapter presence, independent of whether power is flowing in.
+    let rawExt = bool("AppleRawExternalConnected")
+    let acw = SMC.read("AC-W").flatMap { $0.count == 1 ? Int(Int8(bitPattern: $0[0])) : nil }
+    b.adapterAttached = b.pluggedIn || rawExt || b.adapterWatts > 0 || family != 0 || (acw ?? 0) > 0
+    b.adapterSignals = "ext=\(b.pluggedIn) raw=\(rawExt) watts=\(b.adapterWatts) family=\(family) AC-W=\(acw.map(String.init) ?? "nil")"
     if let t = d["PowerTelemetryData"] as? [String: Any] {
       b.systemInMW = int("SystemPowerIn", in: t) ?? 0
       b.systemLoadMW = int("SystemLoad", in: t) ?? 0

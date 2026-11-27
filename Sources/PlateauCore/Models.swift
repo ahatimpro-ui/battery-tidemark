@@ -1,6 +1,6 @@
 import Foundation
 
-public let plateauHelperVersion = 1
+public let plateauHelperVersion = 2
 
 public enum Paths {
   /// Overridable only for dry-run testing; launchd never sets this.
@@ -69,8 +69,14 @@ public struct HelperStatus: Codable, Equatable {
   public var adapterControl: Bool
   public var ledControl: Bool
   public var errors: [String]
+  /// Idle sleep is being held off so the helper can stop charging at the limit (helper 2+).
+  public var sleepHeld: Bool?
+  /// macOS has been seen charging past its own limit (helper 2+).
+  public var nativeUnreliable: Bool?
   public init(helperVersion: Int, updated: Date, mode: String, summary: String, nativeTarget: String, adapterCut: Bool,
-              heatPaused: Bool, holdUntil: Date?, adapterControl: Bool, ledControl: Bool, errors: [String]) {
+              heatPaused: Bool, holdUntil: Date?, adapterControl: Bool, ledControl: Bool, errors: [String],
+              sleepHeld: Bool? = nil, nativeUnreliable: Bool? = nil) {
+    self.sleepHeld = sleepHeld; self.nativeUnreliable = nativeUnreliable
     self.helperVersion = helperVersion; self.updated = updated; self.mode = mode; self.summary = summary
     self.nativeTarget = nativeTarget; self.adapterCut = adapterCut; self.heatPaused = heatPaused; self.holdUntil = holdUntil
     self.adapterControl = adapterControl; self.ledControl = ledControl; self.errors = errors
