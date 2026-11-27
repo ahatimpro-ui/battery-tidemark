@@ -1,6 +1,8 @@
 import Foundation
 
-/// What the helper should ask macOS's built-in charge limiter to do.
+/// What the helper should ask macOS's built-in charge limit to do.
+/// On macOS 27 this is the charge-inhibit path: PowerUIAgent hands the target to the firmware (SMC `CHLT`),
+/// which stops charging at it while the charger keeps powering the Mac, asleep or awake.
 public enum NativeTarget: Equatable, CustomStringConvertible {
   case system          // hand back the user's own System Settings values
   case off             // no limit (charge to 100%)
@@ -12,7 +14,8 @@ public enum NativeTarget: Equatable, CustomStringConvertible {
 
 public enum Mode: String, Codable { case normal, topUp, calibrateDischarge, calibrateCharge, calibrateHold }
 
-public enum CutReason: Equatable { case aboveLimit, fallback, manual, calibration }
+/// Why the adapter is switched off. Holding the limit never uses it: only discharging does.
+public enum CutReason: Equatable { case aboveLimit, manual, calibration }
 
 public struct PolicyState: Equatable {
   public var mode: Mode = .normal
@@ -21,10 +24,10 @@ public struct PolicyState: Equatable {
   public var heatPaused = false
   public var heatPauseLevel: Int? = nil
   public var lastCommandID: String? = nil
-  /// macOS was seen still charging at the limit (shown in the status and the helper log).
-  public var nativeUnreliable = false
-  /// Since when macOS has been holding the charge at the limit by itself (used to trust it again).
-  public var nativeHoldSince: Date? = nil
+  /// The charge target last given to macOS.
+  public var target: Int? = nil
+  /// Sailing: the limit has been reached and the charge is drifting down; charging resumes below the band.
+  public var sailingDown = false
   /// Adapter-switch protection: recent cut starts, last release, and a lockout if the switch keeps flipping.
   public var cutStarts: [Date] = []
   public var lastRelease: Date? = nil
@@ -37,7 +40,7 @@ public struct Decision: Equatable {
   public var adapterCut: Bool
   public var led: LEDMode
   public var summary: String
-  /// Keep the Mac from idle-sleeping, so the helper is awake to stop charging at the limit.
+  /// Keep the Mac from idle-sleeping until a discharge has reached the limit.
   public var preventSleep = false
 }
 
@@ -48,8 +51,6 @@ public enum Policy {
   public static let calibrationHold: TimeInterval = 3600
   /// Commands older than this are ignored (stops a stale command re-running after a reboot).
   public static let commandTTL: TimeInterval = 120
-  /// How long macOS must hold the limit by itself before Plateau trusts it again.
-  public static let nativeTrustAfter: TimeInterval = 600
   /// Minimum time between reconnecting the adapter and cutting it again.
   public static let cutCooldown: TimeInterval = 30
   /// More than `flapMaxCuts` cuts within `flapWindow` means the plug state can't be trusted:
@@ -103,6 +104,31 @@ public enum Policy {
   public static func lockoutSummary(_ until: Date) -> String {
     let f = DateFormatter(); f.dateFormat = "HH:mm"
     return "Adapter control paused until \(f.string(from: until)): the charger state kept changing"
+  }
+
+  /// The charge target for normal limiting, following the AlDente rules:
+  /// - below the limit: charge to the limit;
+  /// - above it: pause at the current level (or go down to the limit when Automatic Discharge is on);
+  /// - Sailing Mode: once the limit is reached, the target follows the charge down so macOS doesn't
+  ///   top it up, and charging only resumes when the charge falls to the bottom of the band.
+  ///   The target is never set below the current charge in sailing, so the firmware never drains it.
+  static func chargeTarget(_ c: Config, _ b: BatteryInfo, _ s: inout PolicyState) -> Int {
+    let L = c.limit
+    let floor = max(L - c.sailing, 1)
+    if b.percent >= L { s.sailingDown = c.sailingMode }
+    if !c.sailingMode || b.percent <= floor { s.sailingDown = false }
+
+    let target: Int
+    if b.percent > L {
+      // Pause right where it is: a target at the current charge neither charges nor drains it.
+      target = c.dischargeAboveLimit ? L : b.percent
+    } else if s.sailingDown {
+      target = max(floor, min(s.target ?? L, b.percent, L))
+    } else {
+      target = L
+    }
+    s.target = target
+    return target
   }
 
   private static func decide(_ c: Config, _ b: BatteryInfo, _ s: inout PolicyState, _ now: Date) -> Decision {
@@ -181,54 +207,50 @@ public enum Policy {
 
     // 5. Normal limiting.
     let L = c.limit
-    // Ask macOS for a little less, so that it stops by itself at the limit the user sees.
-    let native = heatAdjusted(L >= 100 ? .off : .limit(max(L - c.nativeOffset, 20)))
 
     if c.forceDischarge {
       let cut = canCut
       s.cut = cut ? .manual : nil
+      let native = heatAdjusted(L >= 100 ? .off : .limit(chargeTarget(c, b, &s)))
       return Decision(native: native, adapterCut: cut, led: led(cut: cut),
                       summary: cut ? "Running on battery (manual)" : (b.pluggedIn ? "Run on battery: stopped at \(safetyFloor)%" : "On battery"))
     }
 
-    // Is macOS honouring its own limit? Still charging at the limit means it isn't…
-    if b.pluggedIn && b.charging && L < 100 && b.percent >= L { s.nativeUnreliable = true }
-    // …and it is again once it has held the charge at the limit by itself for a while.
-    if b.pluggedIn && !b.charging && s.cut == nil && L < 100 && b.percent >= L - 1 {
-      s.nativeHoldSince = s.nativeHoldSince ?? now
-      if now.timeIntervalSince(s.nativeHoldSince!) >= nativeTrustAfter { s.nativeUnreliable = false }
-    } else { s.nativeHoldSince = nil }
+    guard L < 100 else {
+      s.cut = nil; s.target = nil; s.sailingDown = false
+      let summary = !b.pluggedIn ? "On battery" : b.charging ? "Charging to 100%" : (b.fullyCharged ? "Fully charged" : "Not charging")
+      return Decision(native: heatAdjusted(.off), adapterCut: false, led: led(cut: false), summary: summary)
+    }
 
-    // Hold the adapter cut with hysteresis; otherwise decide whether to start.
-    if !canCut || L >= 100 { s.cut = nil }
+    let target = chargeTarget(c, b, &s)
+    let native = heatAdjusted(.limit(target))
+
+    // macOS's own calibration (a charge to 100% every few weeks): it ignores every limit until it is
+    // done, and Plateau doesn't fight it. Automatic Discharge brings the battery back down afterwards.
+    if b.macCalibrating {
+      s.cut = nil
+      return Decision(native: native, adapterCut: false, led: led(cut: false),
+                      summary: b.pluggedIn ? "macOS is calibrating the battery: it charges to 100% and ignores limits until done" : "On battery")
+    }
+
+    // Automatic Discharge: the only time the adapter is switched off. Above the limit, the Mac runs on
+    // battery until it is back down to the limit, then the charge is paused there.
+    if !canCut { s.cut = nil }
     switch s.cut {
-    case .aboveLimit?: if b.percent <= L { s.cut = nil }
-    case .fallback?: if b.percent <= L - c.sailing { s.cut = nil }
+    case .aboveLimit?: if b.percent <= L || !c.dischargeAboveLimit { s.cut = nil }
     case .manual?, .calibration?: s.cut = nil
-    case nil:
-      if canCut && L < 100 && b.charging {
-        // Still charging at the limit: macOS hasn't stopped, so stop the charge with the adapter now.
-        // The charge never goes past the limit. Normally macOS, asked for a little less, stops first.
-        if b.percent >= L { s.cut = .fallback }
-      } else if canCut && L < 100 && !b.charging && c.dischargeAboveLimit && b.percent > L {
-        s.cut = .aboveLimit
-      }
+    case nil: if canCut && c.dischargeAboveLimit && b.percent > L { s.cut = .aboveLimit }
     }
     let cut = s.cut != nil
 
-    // Keep the Mac awake (display may still sleep) while the charge is at or near the limit and charging,
-    // or while running on battery down to it: asleep, nothing would stop macOS from charging past the limit.
-    let nearLimit = b.pluggedIn && b.charging && L < 100 && b.percent >= L - 2
-    let preventSleep = cut || nearLimit
-
     let summary: String
     if !b.pluggedIn { summary = "On battery" }
-    else if cut { summary = "Discharging to \(s.cut == .fallback ? L - c.sailing : L)%" }
+    else if cut { summary = "Discharging to \(L)%" }
     else if s.heatPaused { summary = "Charging paused" + hot }
-    else if b.charging { summary = b.percent < L ? "Charging to \(L)%" : "Charging at \(L)%: stopping the charge" }
-    else if L >= 100 { summary = b.fullyCharged ? "Fully charged" : "Not charging" }
-    else if b.percent >= L - 1 { summary = "Holding at \(L)%" }
+    else if b.charging { summary = "Charging to \(target)%" }
+    else if b.percent >= L { summary = "Holding at \(b.percent)%: running on the charger" }
+    else if s.sailingDown { summary = "Sailing at \(b.percent)%: charging resumes at \(max(L - c.sailing, 1))%" }
     else { summary = "Not charging" }
-    return Decision(native: native, adapterCut: cut, led: led(cut: cut), summary: summary, preventSleep: preventSleep)
+    return Decision(native: native, adapterCut: cut, led: led(cut: cut), summary: summary, preventSleep: cut)
   }
 }

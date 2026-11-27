@@ -1,6 +1,6 @@
 import Foundation
 
-public let plateauHelperVersion = 3
+public let plateauHelperVersion = 4
 
 public enum Paths {
   /// Overridable only for dry-run testing; launchd never sets this.
@@ -18,10 +18,9 @@ public enum Paths {
 public struct Config: Codable, Equatable {
   public var enabled = true
   public var limit = 80                 // 20...100
-  public var sailing = 5                // fallback band below the limit, 1...20
-  /// macOS stops charging a few points above its own limit as shown in the menu bar
-  /// (it stopped at 83% with its limit at 80%), so it is asked for this much less. 0...10
-  public var nativeOffset = 3
+  /// Sailing Mode: once the limit is reached, charging only resumes when the charge falls this far below it.
+  public var sailingMode = true
+  public var sailing = 5                // sailing band below the limit, 1...20
   public var dischargeAboveLimit = true
   public var heatProtection = false
   public var heatThreshold = 38.0       // °C
@@ -39,7 +38,7 @@ public struct Config: Codable, Equatable {
     enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? d.enabled
     limit = (try? c.decodeIfPresent(Int.self, forKey: .limit)) ?? d.limit
     sailing = (try? c.decodeIfPresent(Int.self, forKey: .sailing)) ?? d.sailing
-    nativeOffset = (try? c.decodeIfPresent(Int.self, forKey: .nativeOffset)) ?? d.nativeOffset
+    sailingMode = (try? c.decodeIfPresent(Bool.self, forKey: .sailingMode)) ?? d.sailingMode
     dischargeAboveLimit = (try? c.decodeIfPresent(Bool.self, forKey: .dischargeAboveLimit)) ?? d.dischargeAboveLimit
     heatProtection = (try? c.decodeIfPresent(Bool.self, forKey: .heatProtection)) ?? d.heatProtection
     heatThreshold = (try? c.decodeIfPresent(Double.self, forKey: .heatThreshold)) ?? d.heatThreshold
@@ -54,7 +53,6 @@ public struct Config: Codable, Equatable {
     var c = self
     c.limit = min(max(limit, 20), 100)
     c.sailing = min(max(sailing, 1), 20)
-    c.nativeOffset = min(max(nativeOffset, 0), 10)
     c.heatThreshold = heatThreshold.isFinite ? min(max(heatThreshold, 30), 50) : 38
     return c
   }
@@ -76,12 +74,14 @@ public struct HelperStatus: Codable, Equatable {
   public var errors: [String]
   /// Idle sleep is being held off so the helper can stop charging at the limit (helper 2+).
   public var sleepHeld: Bool?
-  /// macOS has been seen charging past its own limit (helper 2+).
-  public var nativeUnreliable: Bool?
+  /// The limit the firmware is enforcing, from `pmset -g battlimit` (nil: none registered) (helper 4+).
+  public var registeredLimit: Int?
+  /// macOS is running its own charge-to-full calibration and ignores every limit (helper 4+).
+  public var macCalibrating: Bool?
   public init(helperVersion: Int, updated: Date, mode: String, summary: String, nativeTarget: String, adapterCut: Bool,
               heatPaused: Bool, holdUntil: Date?, adapterControl: Bool, ledControl: Bool, errors: [String],
-              sleepHeld: Bool? = nil, nativeUnreliable: Bool? = nil) {
-    self.sleepHeld = sleepHeld; self.nativeUnreliable = nativeUnreliable
+              sleepHeld: Bool? = nil, registeredLimit: Int? = nil, macCalibrating: Bool? = nil) {
+    self.sleepHeld = sleepHeld; self.registeredLimit = registeredLimit; self.macCalibrating = macCalibrating
     self.helperVersion = helperVersion; self.updated = updated; self.mode = mode; self.summary = summary
     self.nativeTarget = nativeTarget; self.adapterCut = adapterCut; self.heatPaused = heatPaused; self.holdUntil = holdUntil
     self.adapterControl = adapterControl; self.ledControl = ledControl; self.errors = errors

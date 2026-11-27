@@ -5,6 +5,14 @@
 
 uint32_t plateau_notify_post(const char *name) { return notify_post(name); }
 
+int plateau_notify_state(const char *name, uint64_t *state) {
+  int token;
+  if (notify_register_check(name, &token) != NOTIFY_STATUS_OK) return -1;
+  uint32_t r = notify_get_state(token, state);
+  notify_cancel(token);
+  return r == NOTIFY_STATUS_OK ? 0 : -2;
+}
+
 #define KERNEL_INDEX_SMC 2
 #define SMC_CMD_READ_BYTES 5
 #define SMC_CMD_WRITE_BYTES 6

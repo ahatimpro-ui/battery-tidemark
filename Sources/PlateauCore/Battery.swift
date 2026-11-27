@@ -21,6 +21,9 @@ public struct BatteryInfo: Equatable {
   public var adapterAttached: Bool = false
   /// The raw readings behind `adapterAttached`, for the helper log.
   public var adapterSignals: String = ""
+  /// macOS is charging to 100% to recalibrate the battery gauge and ignores every charge limit until done
+  /// (powerd's `com.apple.system.powersources.chargingtofulloverride` state).
+  public var macCalibrating: Bool = false
 
   public init(percent: Int, pluggedIn: Bool, charging: Bool, fullyCharged: Bool) {
     self.percent = percent; self.pluggedIn = pluggedIn; self.charging = charging; self.fullyCharged = fullyCharged
@@ -67,6 +70,19 @@ public enum BatteryReader {
     }
     if let m = int("TimeRemaining"), m > 0, m < 65535 { b.minutesRemaining = m }
     b.temperature = SMC.float("TB0T") ?? SMC.float("TB1T")
+    b.macCalibrating = (DarwinNotify.state("com.apple.system.powersources.chargingtofulloverride") ?? 0) != 0
     return b
+  }
+}
+
+/// Parses `pmset -g battlimit`, whose entries look like `chargeSocLimitSoc = 80;`.
+/// "No battery level limits set" (or anything unparseable) gives an empty list.
+public enum BattLimit {
+  public static func registered(_ output: String) -> [Int] {
+    output.split(separator: "\n").compactMap { line -> Int? in
+      let t = line.trimmingCharacters(in: .whitespaces)
+      guard t.hasPrefix("chargeSocLimitSoc") else { return nil }
+      return Int(t.drop { !$0.isNumber }.prefix { $0.isNumber })
+    }
   }
 }

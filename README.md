@@ -7,7 +7,8 @@ A free menu-bar app that limits how far your MacBook charges, to slow battery ag
 | Feature | What it does |
 |---|---|
 | Charge limit (20–100%) | Charging stops at the limit and the Mac then runs on adapter power. |
-| Discharge to the limit | If the battery is above the limit, the Mac runs on battery until it's back down. |
+| Automatic Discharge | If the battery is above the limit, the Mac runs on battery until it's back down, then the charge is paused there. |
+| Sailing Mode | After reaching the limit, charging only resumes a few percent lower (5% by default), instead of constant small top-ups. |
 | Run on battery | Uses the battery while plugged in. It stops at 10%. |
 | Top up | Charges to 100% once, for example before a trip, then returns to your limit. |
 | Calibrate | Drains to 15%, charges to 100%, holds there for an hour, then returns to your limit. |
@@ -17,14 +18,19 @@ A free menu-bar app that limits how far your MacBook charges, to slow battery ag
 
 ## How it works on macOS 27
 
-macOS 27 removed the old SMC keys that charge limiters used to switch charging off. Plateau works with what's left:
+Plateau follows the same rules as AlDente: it doesn't cut the charger to hold the limit. It pauses the charge, so the charger powers the Mac directly and the battery is neither charged nor used. macOS then shows "AC attached; not charging".
 
-1. **macOS's own charge limit.** The helper sets the built-in limiter (the one in System Settings → Battery) to a little below your percentage, 3 points by default (`nativeOffset` in the config), because macOS stops charging a few points above its own limit as shown in the menu bar. At the limit, the Mac then runs on the charger alone and the battery neither charges nor discharges. macOS enforces it, including while the Mac is asleep or shut down.
-2. **The adapter switch (SMC `CHIE`).** This runs the Mac on battery while it's plugged in, and is used for discharging, *Run on battery* and calibration.
-3. **Fallback.** If macOS is still charging when the battery reaches your limit, Plateau stops the charge right away by switching the adapter off, so the charge never goes past the limit. It switches the adapter back on a few percent lower, a gap you set in Options. A small gap (2–3%) keeps the battery working as little as possible.
-4. **Staying awake at the limit.** While the battery is charging within 2% of the limit, or running on battery down to it, the helper keeps the Mac from idle-sleeping, because asleep nothing could stop macOS from charging past the limit. The display still sleeps, and closing the lid still sleeps the Mac.
+macOS 27 locked the SMC keys that charge limiters used to pause charging (`CH0B`/`CH0C`, `CHTE`) behind a private Apple entitlement, even for root. Writing them, or taking a `ChargeInhibit` power assertion, has no effect. What still pauses the charge is macOS's own charge limit. The helper writes the target into PowerUIAgent's preferences (`MCLFeatureState`, `mclLimitValue` in root's `com.apple.smartcharging.topoffprotection`) and posts `com.apple.smartcharging.defaultschanged`. PowerUIAgent hands the target to the firmware (SMC `CHLT`), which stops charging exactly there, awake or asleep, and across a restart. Values below 80% work this way too. macOS applies a new target within a minute or two. `pmset -g battlimit` shows the limit in effect, and the helper logs it.
 
-Only macOS's own limit gives a true hold, where the Mac runs on the charger and the battery neither charges nor discharges. Macs on macOS 27 no longer have an SMC key that blocks charging, so the fallback has to run on battery for a few percent.
+| Situation | What happens |
+|---|---|
+| Below the limit | The Mac charges to the limit, then the charge is paused and the Mac runs on the charger. |
+| Above the limit | The charge is paused at the current level. With **Automatic Discharge** on, the helper switches the charger's input off in software (SMC `CHIE`), the Mac runs on battery down to the limit, then the charge is paused there. This is the only time Plateau switches the charger off, and the Mac stays awake until the limit is reached. |
+| **Sailing Mode** (on by default) | Once the limit is reached, the target follows the charge down, so macOS doesn't top it up again and again. Charging only resumes when the charge falls the set gap below the limit. The target is never set below the current charge, so the firmware never drains the battery. |
+| Sleep | The firmware keeps enforcing the limit, so a sleeping Mac stops at the limit. A discharge pauses while the Mac sleeps. |
+| Mac shut down | The firmware keeps the last target. |
+| macOS calibration | Every few weeks macOS charges to 100% once to recalibrate the battery gauge, and ignores every limit until it is done (`com.apple.system.powersources.chargingtofulloverride`). Plateau doesn't fight it. With Automatic Discharge on, it brings the battery back down to the limit afterwards. |
+| Optimized Battery Charging | Turned off by the helper, as it would fight the limit. |
 
 ## Safety
 

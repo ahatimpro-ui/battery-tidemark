@@ -141,7 +141,12 @@ final class Daemon {
   let native = NativeLimit()
   let hw = Hardware()
   let sleepGuard = SleepGuard()
-  var nativeUnreliable = false
+  var macCalibrating = false
+  /// What the firmware enforces (`pmset -g battlimit`), checked once a minute and after each change.
+  var registeredLimit: Int?
+  var lastLimitCheck = Date.distantPast
+  var targetSetAt = Date()
+  var warnedUnapplied = false
   var errors: [String] = []
   var lastLogged = ""
 
@@ -152,7 +157,7 @@ final class Daemon {
     if let data = FileManager.default.contents(atPath: Paths.config),
        let c = try? JSON.decoder().decode(Config.self, from: data) {
       config = c.sanitized(); configStamp = stamp
-      log("config: limit \(config.limit)% enabled=\(config.enabled) discharge=\(config.dischargeAboveLimit) heat=\(config.heatProtection)@\(config.heatThreshold) led=\(config.magsafeLED) manual=\(config.forceDischarge) cmd=\(config.command ?? "-")")
+      log("config: limit \(config.limit)% enabled=\(config.enabled) sailing=\(config.sailingMode ? "\(config.sailing)%" : "off") discharge=\(config.dischargeAboveLimit) heat=\(config.heatProtection)@\(config.heatThreshold) led=\(config.magsafeLED) manual=\(config.forceDischarge) cmd=\(config.command ?? "-")")
     }
     // An unreadable or half-written file keeps the last good config.
   }
@@ -162,17 +167,15 @@ final class Daemon {
     guard let b = BatteryReader.read() else { writeStatus(summary: "No battery found", decision: nil); return }
     let d = Policy.step(config: config, battery: b, state: &state)
     var errs: [String] = []
-    if state.nativeUnreliable != nativeUnreliable {
-      nativeUnreliable = state.nativeUnreliable
-      if nativeUnreliable {
-        // Log what macOS has stored and write the limit again, in case macOS dropped it.
-        log("macOS is charging past its own limit at \(b.percent)%: \(native.current())")
-        if let e = native.apply(d.native, force: true) { errs.append(e) }
-      } else {
-        log("macOS is holding the limit by itself again")
-      }
+    if b.macCalibrating != macCalibrating {
+      macCalibrating = b.macCalibrating
+      log(macCalibrating ? "macOS started its charge-to-full calibration: every limit is suspended until it ends"
+                         : "macOS calibration finished: the limit applies again")
     }
+    let before = native.applied
     if let e = native.apply(d.native) { errs.append(e) }
+    if native.applied != before { targetSetAt = Date(); warnedUnapplied = false; lastLimitCheck = .distantPast }
+    checkRegisteredLimit(wanted: d.native, calibrating: b.macCalibrating)
     if d.adapterCut != hw.adapterIsCut { log("adapter signals before switching: \(b.adapterSignals)") }
     if let e = hw.setAdapterCut(d.adapterCut) { errs.append(e) }
     if let e = hw.setLED(d.led) { errs.append(e) }
@@ -190,10 +193,33 @@ final class Daemon {
                           nativeTarget: decision?.native.description ?? "-", adapterCut: decision?.adapterCut ?? false,
                           heatPaused: state.heatPaused, holdUntil: state.holdUntil,
                           adapterControl: hw.hasAdapterKey, ledControl: hw.hasLEDKey, errors: errors,
-                          sleepHeld: sleepGuard.held, nativeUnreliable: state.nativeUnreliable)
+                          sleepHeld: sleepGuard.held, registeredLimit: registeredLimit, macCalibrating: macCalibrating)
     if let data = try? JSON.encoder().encode(st) {
       FileManager.default.createFile(atPath: Paths.status + ".tmp", contents: data, attributes: [.posixPermissions: 0o644])
       _ = rename(Paths.status + ".tmp", Paths.status)
+    }
+  }
+
+  /// Reads the limit the firmware enforces. macOS applies a new target within a minute or two
+  /// (at its next evaluation, a percent change or a plug event), so a mismatch is only reported after 3 minutes.
+  func checkRegisteredLimit(wanted: NativeTarget, calibrating: Bool) {
+    let now = Date()
+    // Right after a change, check every 20 s; otherwise once a minute.
+    let interval: TimeInterval = now.timeIntervalSince(targetSetAt) < 240 ? 20 : 60
+    guard now.timeIntervalSince(lastLimitCheck) >= interval else { return }
+    lastLimitCheck = now
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+    p.arguments = ["-g", "battlimit"]
+    let pipe = Pipe(); p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
+    guard (try? p.run()) != nil else { return }
+    let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+    p.waitUntilExit()
+    let reg = BattLimit.registered(out).max()
+    if reg != registeredLimit { log("firmware limit: \(reg.map { "\($0)%" } ?? "none")"); registeredLimit = reg }
+    if case .limit(let n) = wanted, reg != n, !calibrating, !warnedUnapplied, now.timeIntervalSince(targetSetAt) > 180 {
+      warnedUnapplied = true
+      log("macOS has not applied the \(n)% limit after 3 min (firmware: \(reg.map { "\($0)%" } ?? "none")): \(native.current())")
     }
   }
 
