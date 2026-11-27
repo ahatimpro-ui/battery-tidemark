@@ -1,0 +1,6 @@
+.build/
+build/
+.swiftpm/
+.DS_Store
+# Desktop shortcut to the installed app (a symlink, not source)
+/Plateau.app

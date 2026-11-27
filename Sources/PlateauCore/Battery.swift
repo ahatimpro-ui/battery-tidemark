@@ -1,0 +1,60 @@
+import Foundation
+import IOKit
+
+public struct BatteryInfo: Equatable {
+  public var percent: Int
+  public var pluggedIn: Bool
+  public var charging: Bool
+  public var fullyCharged: Bool
+  public var voltageMV: Int = 0
+  public var amperageMA: Int = 0            // + charging, − discharging
+  public var cycleCount: Int = 0
+  public var designCapacity: Int = 0        // mAh
+  public var fullChargeCapacity: Int = 0    // mAh (AppleRawMaxCapacity)
+  public var adapterWatts: Int = 0
+  public var systemInMW: Int = 0            // power drawn from the adapter
+  public var systemLoadMW: Int = 0          // what the Mac itself uses
+  public var minutesRemaining: Int? = nil
+  public var temperature: Double? = nil     // °C
+
+  public init(percent: Int, pluggedIn: Bool, charging: Bool, fullyCharged: Bool) {
+    self.percent = percent; self.pluggedIn = pluggedIn; self.charging = charging; self.fullyCharged = fullyCharged
+  }
+
+  /// Battery power in watts; positive = charging, negative = discharging.
+  public var batteryWatts: Double { Double(voltageMV) * Double(amperageMA) / 1_000_000 }
+}
+
+public enum BatteryReader {
+  public static func read() -> BatteryInfo? {
+    let svc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceNameMatching("AppleSmartBattery"))
+    guard svc != 0 else { return nil }
+    defer { IOObjectRelease(svc) }
+    var props: Unmanaged<CFMutableDictionary>?
+    guard IORegistryEntryCreateCFProperties(svc, &props, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+          let d = props?.takeRetainedValue() as? [String: Any] else { return nil }
+
+    func int(_ k: String, in dict: [String: Any] = d) -> Int? {
+      (dict[k] as? NSNumber).map { Int(Int32(truncatingIfNeeded: $0.int64Value)) }
+    }
+    func bool(_ k: String) -> Bool { (d[k] as? NSNumber)?.boolValue ?? false }
+
+    guard let pct = int("CurrentCapacity") else { return nil }
+    var b = BatteryInfo(percent: min(max(pct, 0), 100), pluggedIn: bool("ExternalConnected"),
+                        charging: bool("IsCharging"), fullyCharged: bool("FullyCharged"))
+    b.voltageMV = int("Voltage") ?? 0
+    b.amperageMA = int("Amperage") ?? 0
+    b.cycleCount = int("CycleCount") ?? 0
+    let bd = d["BatteryData"] as? [String: Any] ?? [:]
+    b.designCapacity = int("DesignCapacity") ?? int("DesignCapacity", in: bd) ?? 0
+    b.fullChargeCapacity = int("AppleRawMaxCapacity") ?? int("AppleRawMaxCapacity", in: bd) ?? int("FullChargeCapacity", in: bd) ?? 0
+    if let a = d["AdapterDetails"] as? [String: Any] { b.adapterWatts = int("Watts", in: a) ?? 0 }
+    if let t = d["PowerTelemetryData"] as? [String: Any] {
+      b.systemInMW = int("SystemPowerIn", in: t) ?? 0
+      b.systemLoadMW = int("SystemLoad", in: t) ?? 0
+    }
+    if let m = int("TimeRemaining"), m > 0, m < 65535 { b.minutesRemaining = m }
+    b.temperature = SMC.float("TB0T") ?? SMC.float("TB1T")
+    return b
+  }
+}

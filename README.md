@@ -1,0 +1,50 @@
+# Plateau
+
+A free menu-bar app that limits how far your MacBook charges, to slow battery ageing. It's built for Apple silicon MacBooks, and was built and tested on an M5 running macOS 27.
+
+## Features
+
+| Feature | What it does |
+|---|---|
+| Charge limit (20–100%) | Charging stops at the limit and the Mac then runs on adapter power. |
+| Discharge to the limit | If the battery is above the limit, the Mac runs on battery until it's back down. |
+| Run on battery | Uses the battery while plugged in. It stops at 10%. |
+| Top up | Charges to 100% once, for example before a trip, then returns to your limit. |
+| Calibrate | Drains to 15%, charges to 100%, holds there for an hour, then returns to your limit. |
+| Heat protection | Pauses charging when the battery is hotter than the temperature you choose. |
+| MagSafe light | Optional. Orange means charging, green means holding at the limit, and off means running on battery. |
+| Battery info | Health, cycles, temperature, capacity and live power flow. |
+
+## How it works on macOS 27
+
+macOS 27 removed the old SMC keys that charge limiters used to switch charging off. Plateau works with what's left:
+
+1. **macOS's own charge limit.** The helper sets the built-in limiter (the one in System Settings → Battery) to your percentage. macOS enforces it, including while the Mac is asleep or shut down.
+2. **The adapter switch (SMC `CHIE`).** This runs the Mac on battery while it's plugged in, and is used for discharging, *Run on battery* and calibration.
+3. **Fallback.** macOS may ignore some limits, especially below 80%. If it keeps charging past your limit for 3 minutes, Plateau keeps the battery in a band instead. It switches the adapter off at the limit and back on a few percent lower, a gap you set in Options.
+
+## Safety
+
+The helper is small and runs as root (`/Library/PrivilegedHelperTools/local.plateau.helper`). It only does three fixed things: set the macOS limit, switch the adapter, and set the LED. It never writes arbitrary SMC keys. It always reconnects the adapter:
+
+- before the Mac sleeps
+- when the helper stops
+- at 10% battery
+- when the charger is unplugged
+
+**Remove helper** (in the ••• menu) puts back the charge settings you had in System Settings before Plateau.
+
+## Build
+
+```sh
+./build.sh                 # builds and installs ~/Applications/Plateau.app
+swift run policy-check     # charging-logic tests
+```
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `/Library/Application Support/Plateau/config.json` | Your settings, written by the app |
+| `/Library/Application Support/Plateau/status.json` | What the helper is doing |
+| `/Library/Application Support/Plateau/helper.log` | Helper log |
