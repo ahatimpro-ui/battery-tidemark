@@ -1,6 +1,6 @@
 import Foundation
 
-public let plateauHelperVersion = 2
+public let plateauHelperVersion = 3
 
 public enum Paths {
   /// Overridable only for dry-run testing; launchd never sets this.
@@ -19,6 +19,9 @@ public struct Config: Codable, Equatable {
   public var enabled = true
   public var limit = 80                 // 20...100
   public var sailing = 5                // fallback band below the limit, 1...20
+  /// macOS stops charging a few points above its own limit as shown in the menu bar
+  /// (it stopped at 83% with its limit at 80%), so it is asked for this much less. 0...10
+  public var nativeOffset = 3
   public var dischargeAboveLimit = true
   public var heatProtection = false
   public var heatThreshold = 38.0       // °C
@@ -36,6 +39,7 @@ public struct Config: Codable, Equatable {
     enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? d.enabled
     limit = (try? c.decodeIfPresent(Int.self, forKey: .limit)) ?? d.limit
     sailing = (try? c.decodeIfPresent(Int.self, forKey: .sailing)) ?? d.sailing
+    nativeOffset = (try? c.decodeIfPresent(Int.self, forKey: .nativeOffset)) ?? d.nativeOffset
     dischargeAboveLimit = (try? c.decodeIfPresent(Bool.self, forKey: .dischargeAboveLimit)) ?? d.dischargeAboveLimit
     heatProtection = (try? c.decodeIfPresent(Bool.self, forKey: .heatProtection)) ?? d.heatProtection
     heatThreshold = (try? c.decodeIfPresent(Double.self, forKey: .heatThreshold)) ?? d.heatThreshold
@@ -50,6 +54,7 @@ public struct Config: Codable, Equatable {
     var c = self
     c.limit = min(max(limit, 20), 100)
     c.sailing = min(max(sailing, 1), 20)
+    c.nativeOffset = min(max(nativeOffset, 0), 10)
     c.heatThreshold = heatThreshold.isFinite ? min(max(heatThreshold, 30), 50) : 38
     return c
   }

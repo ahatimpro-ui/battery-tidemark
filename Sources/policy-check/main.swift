@@ -13,13 +13,15 @@ func bat(_ p: Int, plugged: Bool = true, charging: Bool = false, full: Bool = fa
 /// What macOS reports while Plateau has the adapter switched off: "not connected", but the charger is there.
 func cutBat(_ p: Int) -> BatteryInfo { bat(p, plugged: false, attached: true) }
 let t0 = Date(timeIntervalSince1970: 2_000_000_000)
+/// The limit Plateau asks macOS for, with the default 80% limit.
+let held = NativeTarget.limit(80 - Config().nativeOffset)
 
 do { // native limit holds: no adapter cut
   var s = PolicyState(); let c = Config()
   let d = Policy.step(config: c, battery: bat(80), state: &s, now: t0)
-  check("holds at limit via native limit", d.native == .limit(80) && !d.adapterCut && d.summary == "Holding at 80%", "\(d)")
+  check("holds at limit via native limit", d.native == held && !d.adapterCut && d.summary == "Holding at 80%", "\(d)")
   let d2 = Policy.step(config: c, battery: bat(60, charging: true), state: &s, now: t0)
-  check("charges below limit", d2.native == .limit(80) && !d2.adapterCut && d2.summary == "Charging to 80%", "\(d2)")
+  check("charges below limit", d2.native == held && !d2.adapterCut && d2.summary == "Charging to 80%", "\(d2)")
 }
 do { // above limit, not charging -> discharge to limit, release at limit
   var s = PolicyState(); let c = Config()
@@ -58,7 +60,7 @@ do { // top up
   var d = Policy.step(config: c, battery: bat(80, charging: true), state: &s, now: t0)
   check("top up lifts limit", d.native == .off && !d.adapterCut && s.mode == .topUp, "\(d)")
   d = Policy.step(config: c, battery: bat(100, full: true), state: &s, now: t0)
-  check("top up ends when full, then discharges back", s.mode == .normal && d.native == .limit(80) && d.adapterCut, "\(d)")
+  check("top up ends when full, then discharges back", s.mode == .normal && d.native == held && d.adapterCut, "\(d)")
   var s2 = PolicyState(); var stale = c; stale.commandID = "b"; stale.commandAt = t0.addingTimeInterval(-3600)
   _ = Policy.step(config: stale, battery: bat(80), state: &s2, now: t0)
   check("stale command ignored", s2.mode == .normal)
@@ -72,7 +74,7 @@ do { // calibration
   d = Policy.step(config: c, battery: bat(100, full: true), state: &s, now: t0)
   check("calibration holds at 100%", s.mode == .calibrateHold && d.native == .off && d.summary.contains("60 min"), "\(d)")
   d = Policy.step(config: c, battery: bat(100, full: true), state: &s, now: t0.addingTimeInterval(3601))
-  check("calibration finishes", s.mode == .normal && d.native == .limit(80), "\(d)")
+  check("calibration finishes", s.mode == .normal && d.native == held, "\(d)")
 }
 do { // heat protection
   var s = PolicyState(); var c = Config(); c.heatProtection = true; c.heatThreshold = 38
@@ -81,7 +83,7 @@ do { // heat protection
   d = Policy.step(config: c, battery: bat(50, temp: 37), state: &s, now: t0)
   check("heat pause keeps hysteresis", s.heatPaused)
   d = Policy.step(config: c, battery: bat(50, temp: 35.9), state: &s, now: t0)
-  check("heat pause clears when cool", !s.heatPaused && d.native == .limit(80), "\(d)")
+  check("heat pause clears when cool", !s.heatPaused && d.native == held, "\(d)")
 }
 do { // LED + disable
   var s = PolicyState(); var c = Config(); c.magsafeLED = true
@@ -155,7 +157,9 @@ do { // once macOS has ignored its limit, Plateau stops the charge right at the 
   t += 60; var d = Policy.step(config: c, battery: bat(76, charging: true), state: &s, now: t)
   check("charges again from the bottom of the band", !d.adapterCut, "\(d)")
   t += 300; d = Policy.step(config: c, battery: bat(80, charging: true), state: &s, now: t)
-  check("cuts at the limit without waiting again", d.adapterCut, "\(d)")
+  check("lets macOS stop by itself at the limit", !d.adapterCut, "\(d)")
+  t += 60; d = Policy.step(config: c, battery: bat(81, charging: true), state: &s, now: t)
+  check("cuts as soon as the limit is passed, without waiting again", d.adapterCut, "\(d)")
   var s2 = PolicyState(); s2.nativeUnreliable = true
   _ = Policy.step(config: c, battery: bat(80), state: &s2, now: t0)
   _ = Policy.step(config: c, battery: bat(80), state: &s2, now: t0.addingTimeInterval(Policy.nativeTrustAfter))
@@ -172,6 +176,15 @@ do { // idle sleep is held only while it matters
   check("sleep held while discharging to the limit", d.adapterCut && d.preventSleep, "\(d)")
   var full = Config(); full.limit = 100; var s3 = PolicyState()
   check("no sleep hold without a limit", !Policy.step(config: full, battery: bat(99, charging: true), state: &s3, now: t0).preventSleep)
+}
+do { // macOS is asked for a little less than the limit, so it stops by itself at the limit
+  var s = PolicyState(); var c = Config()
+  check("default asks macOS for 77% with an 80% limit", Policy.step(config: c, battery: bat(70), state: &s, now: t0).native == .limit(77))
+  c.nativeOffset = 0
+  check("offset 0 asks for the limit itself", Policy.step(config: c, battery: bat(70), state: &s, now: t0).native == .limit(80))
+  c.nativeOffset = 99; c.limit = 20
+  check("offset is clamped and never goes below 20%", c.sanitized().nativeOffset == 10 &&
+        Policy.step(config: c, battery: bat(70, plugged: false), state: &s, now: t0).native == .limit(20))
 }
 print(failures == 0 ? "\nAll policy checks passed." : "\n\(failures) check(s) failed.")
 exit(failures == 0 ? 0 : 1)

@@ -184,7 +184,8 @@ public enum Policy {
 
     // 5. Normal limiting.
     let L = c.limit
-    let native = heatAdjusted(L >= 100 ? .off : .limit(L))
+    // Ask macOS for a little less, so that it stops by itself at the limit the user sees.
+    let native = heatAdjusted(L >= 100 ? .off : .limit(max(L - c.nativeOffset, 20)))
 
     if c.forceDischarge {
       let cut = canCut
@@ -212,8 +213,9 @@ public enum Policy {
     case nil:
       if canCut && L < 100 && b.charging {
         // macOS charging past the limit: it isn't honouring it, so stop the charge with the adapter.
-        // Once that has been seen, act as soon as the limit is reached instead of waiting again.
-        if s.nativeUnreliable ? b.percent >= L : (s.overLimitSince.map { now.timeIntervalSince($0) >= fallbackGrace } ?? false) {
+        // Once that has been seen, act as soon as the limit is passed instead of waiting again.
+        // At the limit itself macOS gets the chance to stop by itself (AC only, battery idle).
+        if b.percent > L && (s.nativeUnreliable || (s.overLimitSince.map { now.timeIntervalSince($0) >= fallbackGrace } ?? false)) {
           s.cut = .fallback
         }
       } else if canCut && L < 100 && !b.charging && c.dischargeAboveLimit && b.percent > L {
