@@ -20,9 +20,8 @@ public struct PolicyState: Equatable {
   public var cut: CutReason? = nil
   public var heatPaused = false
   public var heatPauseLevel: Int? = nil
-  public var overLimitSince: Date? = nil
   public var lastCommandID: String? = nil
-  /// macOS was seen charging past its own limit. Plateau then steps in at the limit without waiting again.
+  /// macOS was seen still charging at the limit (shown in the status and the helper log).
   public var nativeUnreliable = false
   /// Since when macOS has been holding the charge at the limit by itself (used to trust it again).
   public var nativeHoldSince: Date? = nil
@@ -49,8 +48,6 @@ public enum Policy {
   public static let calibrationHold: TimeInterval = 3600
   /// Commands older than this are ignored (stops a stale command re-running after a reboot).
   public static let commandTTL: TimeInterval = 120
-  /// How long macOS may keep charging past the limit before Plateau takes over with the adapter.
-  public static let fallbackGrace: TimeInterval = 60
   /// How long macOS must hold the limit by itself before Plateau trusts it again.
   public static let nativeTrustAfter: TimeInterval = 600
   /// Minimum time between reconnecting the adapter and cutting it again.
@@ -194,11 +191,9 @@ public enum Policy {
                       summary: cut ? "Running on battery (manual)" : (b.pluggedIn ? "Run on battery: stopped at \(safetyFloor)%" : "On battery"))
     }
 
-    // Is macOS honouring its own limit? Track how long it has been charging past it…
-    if b.pluggedIn && b.charging && L < 100 && b.percent > L { s.overLimitSince = s.overLimitSince ?? now }
-    else { s.overLimitSince = nil }
-    if let since = s.overLimitSince, now.timeIntervalSince(since) >= fallbackGrace { s.nativeUnreliable = true }
-    // …and trust it again once it has held the charge at the limit by itself for a while.
+    // Is macOS honouring its own limit? Still charging at the limit means it isn't…
+    if b.pluggedIn && b.charging && L < 100 && b.percent >= L { s.nativeUnreliable = true }
+    // …and it is again once it has held the charge at the limit by itself for a while.
     if b.pluggedIn && !b.charging && s.cut == nil && L < 100 && b.percent >= L - 1 {
       s.nativeHoldSince = s.nativeHoldSince ?? now
       if now.timeIntervalSince(s.nativeHoldSince!) >= nativeTrustAfter { s.nativeUnreliable = false }
@@ -212,12 +207,9 @@ public enum Policy {
     case .manual?, .calibration?: s.cut = nil
     case nil:
       if canCut && L < 100 && b.charging {
-        // macOS charging past the limit: it isn't honouring it, so stop the charge with the adapter.
-        // Once that has been seen, act as soon as the limit is passed instead of waiting again.
-        // At the limit itself macOS gets the chance to stop by itself (AC only, battery idle).
-        if b.percent > L && (s.nativeUnreliable || (s.overLimitSince.map { now.timeIntervalSince($0) >= fallbackGrace } ?? false)) {
-          s.cut = .fallback
-        }
+        // Still charging at the limit: macOS hasn't stopped, so stop the charge with the adapter now.
+        // The charge never goes past the limit. Normally macOS, asked for a little less, stops first.
+        if b.percent >= L { s.cut = .fallback }
       } else if canCut && L < 100 && !b.charging && c.dischargeAboveLimit && b.percent > L {
         s.cut = .aboveLimit
       }
@@ -233,7 +225,7 @@ public enum Policy {
     if !b.pluggedIn { summary = "On battery" }
     else if cut { summary = "Discharging to \(s.cut == .fallback ? L - c.sailing : L)%" }
     else if s.heatPaused { summary = "Charging paused" + hot }
-    else if b.charging { summary = b.percent < L ? "Charging to \(L)%" : "Charging past \(L)%: waiting for macOS to apply the limit" }
+    else if b.charging { summary = b.percent < L ? "Charging to \(L)%" : "Charging at \(L)%: stopping the charge" }
     else if L >= 100 { summary = b.fullyCharged ? "Fully charged" : "Not charging" }
     else if b.percent >= L - 1 { summary = "Holding at \(L)%" }
     else { summary = "Not charging" }

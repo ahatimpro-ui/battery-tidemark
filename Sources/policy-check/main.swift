@@ -35,12 +35,12 @@ do { // above limit, not charging -> discharge to limit, release at limit
   d = Policy.step(config: c2, battery: bat(95), state: &s2, now: t0)
   check("no discharge when option off", !d.adapterCut)
 }
-do { // macOS ignores a 60% limit -> fallback band [55, 60]
+do { // macOS doesn't stop at a 60% limit -> fallback band [55, 60]
   var s = PolicyState(); var c = Config(); c.limit = 60; c.sailing = 5
-  var d = Policy.step(config: c, battery: bat(61, charging: true), state: &s, now: t0)
-  check("gives macOS time to apply the limit", !d.adapterCut, "\(d)")
-  d = Policy.step(config: c, battery: bat(61, charging: true), state: &s, now: t0.addingTimeInterval(61))
-  check("fallback cuts when macOS keeps charging past limit", d.adapterCut && d.summary == "Discharging to 55%", "\(d)")
+  var d = Policy.step(config: c, battery: bat(59, charging: true), state: &s, now: t0)
+  check("charges up to the limit", !d.adapterCut, "\(d)")
+  d = Policy.step(config: c, battery: bat(60, charging: true), state: &s, now: t0)
+  check("stops the charge as soon as it reaches the limit", d.adapterCut && d.summary == "Discharging to 55%", "\(d)")
   d = Policy.step(config: c, battery: bat(58), state: &s, now: t0)
   check("fallback keeps cut inside band", d.adapterCut)
   d = Policy.step(config: c, battery: bat(55), state: &s, now: t0)
@@ -104,9 +104,8 @@ do { // regression (27 Nov 2026): cutting the adapter made macOS report "unplugg
      // reconnected it every second. The charger must stay off until the bottom of the band.
   var s = PolicyState(); let c = Config()
   var t = t0
-  var d = Policy.step(config: c, battery: bat(81, charging: true), state: &s, now: t)
-  t += 61; d = Policy.step(config: c, battery: bat(83, charging: true), state: &s, now: t)
-  check("fallback cuts after 60 s of charging past the limit", d.adapterCut, "\(d)")
+  var d = Policy.step(config: c, battery: bat(80, charging: true), state: &s, now: t)
+  check("fallback cuts at the limit", d.adapterCut, "\(d)")
   var flips = 0; var last = true
   for i in 1...300 {   // five minutes of 1 s ticks while macOS says "not connected"
     t += 1; d = Policy.step(config: c, battery: cutBat(i < 200 ? 83 : 76), state: &s, now: t)
@@ -150,16 +149,18 @@ do { // cooldown between reconnecting and cutting again
 do { // once macOS has ignored its limit, Plateau stops the charge right at the limit
   var s = PolicyState(); let c = Config()
   var t = t0
-  _ = Policy.step(config: c, battery: bat(81, charging: true), state: &s, now: t)
-  t += 61; _ = Policy.step(config: c, battery: bat(81, charging: true), state: &s, now: t)
-  check("learns that macOS ignores the limit", s.nativeUnreliable)
+  var d = Policy.step(config: c, battery: bat(79, charging: true), state: &s, now: t)
+  check("charging below the limit is fine", !d.adapterCut && !s.nativeUnreliable, "\(d)")
+  t += 60; d = Policy.step(config: c, battery: bat(80, charging: true), state: &s, now: t)
+  check("still charging at the limit: cut now, macOS marked unreliable", d.adapterCut && s.nativeUnreliable, "\(d)")
   t += 600; _ = Policy.step(config: c, battery: cutBat(75), state: &s, now: t)
-  t += 60; var d = Policy.step(config: c, battery: bat(76, charging: true), state: &s, now: t)
+  t += 60; d = Policy.step(config: c, battery: bat(76, charging: true), state: &s, now: t)
   check("charges again from the bottom of the band", !d.adapterCut, "\(d)")
   t += 300; d = Policy.step(config: c, battery: bat(80, charging: true), state: &s, now: t)
-  check("lets macOS stop by itself at the limit", !d.adapterCut, "\(d)")
-  t += 60; d = Policy.step(config: c, battery: bat(81, charging: true), state: &s, now: t)
-  check("cuts as soon as the limit is passed, without waiting again", d.adapterCut, "\(d)")
+  check("never charges past the limit", d.adapterCut, "\(d)")
+  var s3 = PolicyState()
+  d = Policy.step(config: c, battery: bat(80), state: &s3, now: t0)
+  check("macOS stopped at the limit: Mac on the charger alone", !d.adapterCut && d.summary == "Holding at 80%", "\(d)")
   var s2 = PolicyState(); s2.nativeUnreliable = true
   _ = Policy.step(config: c, battery: bat(80), state: &s2, now: t0)
   _ = Policy.step(config: c, battery: bat(80), state: &s2, now: t0.addingTimeInterval(Policy.nativeTrustAfter))
