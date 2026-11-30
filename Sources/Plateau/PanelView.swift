@@ -78,10 +78,10 @@ struct PanelView: View {
 
   private var limitHint: String {
     if !m.config.enabled { return "Off: macOS charges the way System Settings says." }
-    if m.config.limit < 80 {
-      return "Below 80%, Plateau steps in with the adapter if macOS keeps charging: it holds the battery between \(m.config.limit - m.config.sailing)% and \(m.config.limit)%."
+    if m.status?.macCalibrating == true {
+      return "macOS is calibrating the battery: it charges to 100% once and ignores every limit until done. Plateau brings it back to \(m.config.limit)% afterwards if Automatic Discharge is on."
     }
-    return "Keeping the battery at 80% or less most of the time slows its ageing."
+    return "At \(m.config.limit)% the charge is paused and the Mac runs on the charger alone: the battery is neither charged nor used. The limit holds while the Mac sleeps."
   }
 
   // MARK: Actions
@@ -111,7 +111,7 @@ struct PanelView: View {
   private var options: some View {
     DisclosureGroup("Options") {
       VStack(alignment: .leading, spacing: 8) {
-        Toggle("Discharge down to the limit when above it", isOn: $m.config.dischargeAboveLimit)
+        Toggle("Automatic Discharge: run on battery down to the limit when above it", isOn: $m.config.dischargeAboveLimit)
         HStack {
           Toggle("Heat protection", isOn: $m.config.heatProtection)
           Spacer()
@@ -120,7 +120,10 @@ struct PanelView: View {
           }
           .labelsHidden().frame(width: 80).disabled(!m.config.heatProtection)
         }
-        Stepper("Fallback band: \(m.config.sailing)% below the limit", value: $m.config.sailing, in: 1...20)
+        Toggle("Sailing Mode: no small top-ups at the limit", isOn: $m.config.sailingMode)
+        Stepper("Charging resumes \(m.config.sailing)% below the limit (at \(max(m.config.limit - m.config.sailing, 1))%)",
+                value: $m.config.sailing, in: 1...20)
+          .disabled(!m.config.sailingMode)
         if m.status?.ledControl ?? true {
           Toggle("MagSafe light shows Plateau's status", isOn: $m.config.magsafeLED)
         }

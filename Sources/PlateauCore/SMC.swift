@@ -25,4 +25,9 @@ public enum SMC {
 
 public enum DarwinNotify {
   @discardableResult public static func post(_ name: String) -> UInt32 { name.withCString { plateau_notify_post($0) } }
+  /// The state attached to a Darwin notification (notify_get_state), or nil if it can't be read.
+  public static func state(_ name: String) -> UInt64? {
+    var v: UInt64 = 0
+    return name.withCString { plateau_notify_state($0, &v) } == 0 ? v : nil
+  }
 }
