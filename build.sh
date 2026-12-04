@@ -1,9 +1,9 @@
 #!/bin/zsh
-# Builds Plateau.app into ./build and installs it to ~/Applications.
+# Builds "Battery Tidemark.app" into ./build and installs it to ~/Applications.
 set -euo pipefail
 cd "${0:A:h}"
-swift build -c release --product Plateau
-swift build -c release --product plateau-helper
+swift build -c release --product BatteryTidemark
+swift build -c release --product tidemark-helper
 BIN=$(swift build -c release --show-bin-path)
 
 if [[ ! -f build/AppIcon.icns ]]; then
@@ -12,19 +12,22 @@ if [[ ! -f build/AppIcon.icns ]]; then
   iconutil -c icns build/AppIcon.iconset -o build/AppIcon.icns
 fi
 
-APP=build/Plateau.app
-rm -rf $APP
-mkdir -p $APP/Contents/MacOS $APP/Contents/Resources
-cp Support/Info.plist $APP/Contents/
-cp $BIN/Plateau $APP/Contents/MacOS/
-cp $BIN/plateau-helper Support/install.sh Support/local.plateau.helper.plist build/AppIcon.icns $APP/Contents/Resources/
-codesign --force --sign - $APP/Contents/Resources/plateau-helper
-codesign --force --sign - $APP
+APP="build/Battery Tidemark.app"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp Support/Info.plist "$APP/Contents/"
+cp "$BIN/BatteryTidemark" "$APP/Contents/MacOS/"
+cp "$BIN/tidemark-helper" Support/install.sh Support/local.plateau.helper.plist build/AppIcon.icns "$APP/Contents/Resources/"
+codesign --force --sign - "$APP/Contents/Resources/tidemark-helper"
+codesign --force --sign - "$APP"
 
 if [[ "${1:-}" != "--no-install" ]]; then
   mkdir -p ~/Applications
+  pkill -x BatteryTidemark 2>/dev/null || true
+  # The app used to be called Plateau: remove that copy so only one app drives the helper.
   pkill -x Plateau 2>/dev/null || true
   rm -rf ~/Applications/Plateau.app
-  cp -R $APP ~/Applications/
-  echo "Installed ~/Applications/Plateau.app"
+  rm -rf ~/Applications/"Battery Tidemark.app"
+  cp -R "$APP" ~/Applications/
+  echo "Installed ~/Applications/Battery Tidemark.app"
 fi

@@ -3,9 +3,9 @@
 #include <string.h>
 #include <notify.h>
 
-uint32_t plateau_notify_post(const char *name) { return notify_post(name); }
+uint32_t tidemark_notify_post(const char *name) { return notify_post(name); }
 
-int plateau_notify_state(const char *name, uint64_t *state) {
+int tidemark_notify_state(const char *name, uint64_t *state) {
   int token;
   if (notify_register_check(name, &token) != NOTIFY_STATUS_OK) return -1;
   uint32_t r = notify_get_state(token, state);

@@ -1,5 +1,5 @@
 import Foundation
-import PlateauCore
+import TidemarkCore
 
 var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
@@ -10,7 +10,7 @@ func bat(_ p: Int, plugged: Bool = true, charging: Bool = false, full: Bool = fa
   var b = BatteryInfo(percent: p, pluggedIn: plugged, charging: charging, fullyCharged: full); b.temperature = temp
   b.adapterAttached = attached ?? plugged; b.macCalibrating = macCal; return b
 }
-/// What macOS reports while Plateau has the adapter switched off: "not connected", but the charger is there.
+/// What macOS reports while Battery Tidemark has the adapter switched off: "not connected", but the charger is there.
 func cutBat(_ p: Int) -> BatteryInfo { bat(p, plugged: false, attached: true) }
 let t0 = Date(timeIntervalSince1970: 2_000_000_000)
 var noDischarge: Config { var c = Config(); c.dischargeAboveLimit = false; return c }
@@ -80,7 +80,7 @@ print("macOS calibration (charge to full)")
 do {
   var s = PolicyState(); let c = Config()
   var d = Policy.step(config: c, battery: bat(90, charging: true, macCal: true), state: &s, now: t0)
-  check("Plateau doesn't fight macOS's calibration", !d.adapterCut && d.summary.hasPrefix("macOS is calibrating"), "\(d)")
+  check("Battery Tidemark doesn't fight macOS's calibration", !d.adapterCut && d.summary.hasPrefix("macOS is calibrating"), "\(d)")
   d = Policy.step(config: c, battery: bat(100, full: true), state: &s, now: t0.addingTimeInterval(3600))
   check("after it, Automatic Discharge brings the battery back to the limit", d.adapterCut && d.native == .limit(80), "\(d)")
   var s2 = PolicyState()

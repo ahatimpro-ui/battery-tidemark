@@ -62,7 +62,7 @@ public enum Policy {
   public static func step(config raw: Config, battery: BatteryInfo, state s: inout PolicyState, now: Date = Date()) -> Decision {
     let c = raw.sanitized()
     var b = battery
-    // While Plateau has the adapter switched off, macOS reports the charger as disconnected.
+    // While Battery Tidemark has the adapter switched off, macOS reports the charger as disconnected.
     // Use the physical adapter signals instead, or the helper would reconnect it straight away.
     if s.cut != nil, !b.pluggedIn, b.adapterAttached { b.pluggedIn = true }
 
@@ -226,7 +226,7 @@ public enum Policy {
     let native = heatAdjusted(.limit(target))
 
     // macOS's own calibration (a charge to 100% every few weeks): it ignores every limit until it is
-    // done, and Plateau doesn't fight it. Automatic Discharge brings the battery back down afterwards.
+    // done, and Battery Tidemark doesn't fight it. Automatic Discharge brings the battery back down afterwards.
     if b.macCalibrating {
       s.cut = nil
       return Decision(native: native, adapterCut: false, led: led(cut: false),

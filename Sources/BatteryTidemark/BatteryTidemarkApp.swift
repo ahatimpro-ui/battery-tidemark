@@ -1,12 +1,12 @@
 import SwiftUI
-import PlateauCore
+import TidemarkCore
 
 @main
-struct PlateauApp: App {
+struct BatteryTidemarkApp: App {
   @StateObject private var model = AppModel()
 
   init() {
-    // Developer aid: `Plateau --snapshot out.png [dark]` renders the panel to an image and quits.
+    // Developer aid: `BatteryTidemark --snapshot out.png [dark]` renders the panel to an image and quits.
     let a = CommandLine.arguments
     if let i = a.firstIndex(of: "--snapshot"), i + 1 < a.count {
       let view = PanelView().environmentObject(AppModel())

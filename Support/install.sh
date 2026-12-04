@@ -1,5 +1,5 @@
 #!/bin/sh
-# Plateau helper installer. Run as root (the app runs it through an administrator password prompt).
+# Battery Tidemark helper installer. Run as root (the app runs it through an administrator password prompt).
 set -eu
 LABEL=local.plateau.helper
 BIN=/Library/PrivilegedHelperTools/$LABEL
@@ -15,7 +15,7 @@ install)
   launchctl bootout system/$LABEL 2>/dev/null || true
   mkdir -p /Library/PrivilegedHelperTools "$DIR"
   chown root:wheel "$DIR"; chmod 755 "$DIR"
-  install -m 755 -o root -g wheel "$SRC/plateau-helper" "$BIN"
+  install -m 755 -o root -g wheel "$SRC/tidemark-helper" "$BIN"
   install -m 644 -o root -g wheel "$SRC/$LABEL.plist" "$PLIST"
   # The settings file belongs to the user so the app can write it without a password.
   [ -f "$DIR/config.json" ] && [ ! -L "$DIR/config.json" ] || { rm -f "$DIR/config.json"; echo '{}' > "$DIR/config.json"; }
