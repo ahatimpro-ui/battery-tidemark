@@ -1,10 +1,12 @@
 import Foundation
 
-public let plateauHelperVersion = 4
+public let tidemarkHelperVersion = 4
 
+/// The app was first called Plateau. The helper's label and folders keep that name on purpose: an
+/// installed helper, its settings and the backup of the user's macOS charge settings stay where they are.
 public enum Paths {
   /// Overridable only for dry-run testing; launchd never sets this.
-  public static let dir = ProcessInfo.processInfo.environment["PLATEAU_DIR"] ?? "/Library/Application Support/Plateau"
+  public static let dir = ProcessInfo.processInfo.environment["TIDEMARK_DIR"] ?? "/Library/Application Support/Plateau"
   public static var config: String { dir + "/config.json" }
   public static var status: String { dir + "/status.json" }
   public static var nativeBackup: String { dir + "/native-backup.plist" }

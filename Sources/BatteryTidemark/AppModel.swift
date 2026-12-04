@@ -1,6 +1,6 @@
 import SwiftUI
 import AppKit
-import PlateauCore
+import TidemarkCore
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -25,6 +25,7 @@ final class AppModel: ObservableObject {
       config = c.sanitized()
     } else { config = Config() }
     launchAtLogin = FileManager.default.fileExists(atPath: Self.loginAgentPath)
+    repointLoginAgent()
     refresh()
     loadHealth()
     timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
@@ -37,7 +38,7 @@ final class AppModel: ObservableObject {
   // MARK: Derived state
 
   var helperAlive: Bool { status.map { Date().timeIntervalSince($0.updated) < 30 } ?? false }
-  var helperOutdated: Bool { helperAlive && (status?.helperVersion ?? 0) < plateauHelperVersion }
+  var helperOutdated: Bool { helperAlive && (status?.helperVersion ?? 0) < tidemarkHelperVersion }
 
   var menuText: String { battery.map { "\($0.percent)%" } ?? "–" }
   var menuSymbol: String {
@@ -131,8 +132,8 @@ final class AppModel: ObservableObject {
 
   func uninstallHelper() {
     let a = NSAlert()
-    a.messageText = "Remove the Plateau helper?"
-    a.informativeText = "Charging control stops, and your Mac goes back to the charge settings you had in System Settings before Plateau."
+    a.messageText = "Remove the Battery Tidemark helper?"
+    a.informativeText = "Charging control stops, and your Mac goes back to the charge settings you had in System Settings before Battery Tidemark."
     a.addButton(withTitle: "Remove"); a.addButton(withTitle: "Cancel")
     NSApp.activate(ignoringOtherApps: true)
     guard a.runModal() == .alertFirstButtonReturn else { return }
@@ -143,7 +144,7 @@ final class AppModel: ObservableObject {
     let script = ([resources + "/install.sh", action] + arguments)
       .map { "quoted form of \"" + $0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" }
       .joined(separator: " & \" \" & ")
-    let source = "do shell script \"/bin/sh \" & \(script) with prompt \"Plateau needs your password to \(action) its charging helper.\" with administrator privileges"
+    let source = "do shell script \"/bin/sh \" & \(script) with prompt \"Battery Tidemark needs your password to \(action) its charging helper.\" with administrator privileges"
     busy = true
     NSApp.activate(ignoringOtherApps: true)
     DispatchQueue.main.async {
@@ -166,7 +167,7 @@ final class AppModel: ObservableObject {
   func confirmCalibrate() {
     let a = NSAlert()
     a.messageText = "Calibrate the battery?"
-    a.informativeText = "Plateau will run your Mac on battery down to 15%, charge it to 100%, hold it there for an hour, then return to your limit. Keep the charger plugged in. It takes several hours; you can cancel at any time."
+    a.informativeText = "Battery Tidemark will run your Mac on battery down to 15%, charge it to 100%, hold it there for an hour, then return to your limit. Keep the charger plugged in. It takes several hours; you can cancel at any time."
     a.addButton(withTitle: "Start"); a.addButton(withTitle: "Cancel")
     NSApp.activate(ignoringOtherApps: true)
     if a.runModal() == .alertFirstButtonReturn { send("calibrate") }
@@ -174,7 +175,15 @@ final class AppModel: ObservableObject {
 
   // MARK: Launch at login (a per-user LaunchAgent; no admin rights needed)
 
+  /// Keeps the "local.plateau" label from when the app was called Plateau, so an existing login item still counts.
   static var loginAgentPath: String { NSHomeDirectory() + "/Library/LaunchAgents/local.plateau.app.plist" }
+
+  /// If the app was moved or renamed (it used to be Plateau.app), points the login item at this copy.
+  private func repointLoginAgent() {
+    guard launchAtLogin, Bundle.main.bundlePath.hasSuffix(".app"), let exe = Bundle.main.executablePath else { return }
+    let current = (NSDictionary(contentsOfFile: Self.loginAgentPath)?["ProgramArguments"] as? [String])?.first
+    if current != exe { setLaunchAtLogin(true) }
+  }
 
   func setLaunchAtLogin(_ on: Bool) {
     let path = Self.loginAgentPath

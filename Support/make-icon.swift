@@ -1,4 +1,4 @@
-// Draws Plateau's app icon (a battery whose charge levels off) into an .iconset folder.
+// Draws Battery Tidemark's app icon (a battery whose charge levels off) into an .iconset folder.
 import AppKit
 
 let out = CommandLine.arguments[1]

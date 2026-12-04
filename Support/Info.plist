@@ -3,12 +3,12 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key><string>local.plateau.app</string>
-  <key>CFBundleName</key><string>Plateau</string>
-  <key>CFBundleDisplayName</key><string>Plateau</string>
-  <key>CFBundleExecutable</key><string>Plateau</string>
+  <key>CFBundleName</key><string>Battery Tidemark</string>
+  <key>CFBundleDisplayName</key><string>Battery Tidemark</string>
+  <key>CFBundleExecutable</key><string>BatteryTidemark</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.1.0</string>
-  <key>CFBundleVersion</key><string>2</string>
+  <key>CFBundleShortVersionString</key><string>1.2.0</string>
+  <key>CFBundleVersion</key><string>3</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>

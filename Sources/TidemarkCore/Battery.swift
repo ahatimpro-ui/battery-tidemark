@@ -16,7 +16,7 @@ public struct BatteryInfo: Equatable {
   public var systemLoadMW: Int = 0          // what the Mac itself uses
   public var minutesRemaining: Int? = nil
   public var temperature: Double? = nil     // °C
-  /// A charger is physically attached, even while Plateau has switched its power off
+  /// A charger is physically attached, even while Battery Tidemark has switched its power off
   /// (macOS then reports `ExternalConnected = No`).
   public var adapterAttached: Bool = false
   /// The raw readings behind `adapterAttached`, for the helper log.

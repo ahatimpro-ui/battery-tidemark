@@ -3,9 +3,9 @@ import IOKit
 import IOKit.ps
 import IOKit.pwr_mgt
 import Darwin
-import PlateauCore
+import TidemarkCore
 
-// Plateau privileged helper. Runs as a root LaunchDaemon.
+// Battery Tidemark privileged helper. Runs as a root LaunchDaemon.
 // It only performs fixed, validated actions: set macOS's own charge limit, connect/disconnect
 // the power adapter (SMC CHIE) and set the MagSafe LED (SMC ACLC). It never writes arbitrary keys.
 
@@ -21,7 +21,7 @@ final class NativeLimit {
   static let domain = "com.apple.smartcharging.topoffprotection" as CFString
   static let keys = ["enabled", "mclLimitValue", "MCLFeatureState"]
   /// Temporary overrides macOS keeps for itself (for example after "Charge to Full Now").
-  /// While one is set, macOS charges past the limit, so they are cleared when Plateau sets a limit.
+  /// While one is set, macOS charges past the limit, so they are cleared when Battery Tidemark sets a limit.
   static let overrideKeys = ["MCLOverridenUntilDate", "MCLTempDisabledUntilDate"]
   private(set) var applied: NativeTarget?
 
@@ -120,7 +120,7 @@ final class SleepGuard {
     if on {
       let r = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
                                           IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                          "Plateau: keeping the battery at its charge limit" as CFString, &id)
+                                          "Battery Tidemark: keeping the battery at its charge limit" as CFString, &id)
       guard r == kIOReturnSuccess else { log("error: could not hold idle sleep (\(r))"); return }
       held = true
       log("sleep guard on (idle sleep held while at the charge limit)")
@@ -189,7 +189,7 @@ final class Daemon {
   }
 
   func writeStatus(summary: String, decision: Decision?) {
-    let st = HelperStatus(helperVersion: plateauHelperVersion, updated: Date(), mode: state.mode.rawValue, summary: summary,
+    let st = HelperStatus(helperVersion: tidemarkHelperVersion, updated: Date(), mode: state.mode.rawValue, summary: summary,
                           nativeTarget: decision?.native.description ?? "-", adapterCut: decision?.adapterCut ?? false,
                           heatPaused: state.heatPaused, holdUntil: state.holdUntil,
                           adapterControl: hw.hasAdapterKey, ledControl: hw.hasLEDKey, errors: errors,
@@ -256,17 +256,17 @@ if argv.contains("--once") {
   exit(0)
 }
 guard argv.contains("--daemon") else {
-  print("usage: plateau-helper --daemon | --once | --restore   [--dry-run]")
+  print("usage: tidemark-helper --daemon | --once | --restore   [--dry-run]")
   exit(2)
 }
-if !dryRun && geteuid() != 0 { print("plateau-helper must run as root (it is started by launchd)."); exit(1) }
+if !dryRun && geteuid() != 0 { print("tidemark-helper must run as root (it is started by launchd)."); exit(1) }
 
 // Single instance only: two helpers writing the same SMC keys would fight.
 try? FileManager.default.createDirectory(atPath: Paths.dir, withIntermediateDirectories: true)
 let lockFD = open(Paths.lock, O_CREAT | O_RDWR, 0o644)
 if lockFD < 0 || flock(lockFD, LOCK_EX | LOCK_NB) != 0 { log("another helper is already running"); sleep(30); exit(1) }
 
-log("Plateau helper \(plateauHelperVersion) starting (adapter key: \(daemon.hw.hasAdapterKey), LED key: \(daemon.hw.hasLEDKey))")
+log("Battery Tidemark helper \(tidemarkHelperVersion) starting (adapter key: \(daemon.hw.hasAdapterKey), LED key: \(daemon.hw.hasLEDKey))")
 daemon.releaseAdapter("startup")   // start from a known-safe state
 
 // Signals

@@ -1,5 +1,5 @@
 import SwiftUI
-import PlateauCore
+import TidemarkCore
 
 struct PanelView: View {
   @EnvironmentObject var m: AppModel
@@ -43,7 +43,7 @@ struct PanelView: View {
       VStack(alignment: .leading, spacing: 8) {
         Label(m.helperOutdated ? "Update the charging helper" : "Install the charging helper", systemImage: "lock.shield")
           .font(.headline)
-        Text("Plateau needs a small background helper, which runs with administrator rights, to change how your Mac charges. You'll be asked for your password once.")
+        Text("Battery Tidemark needs a small background helper, which runs with administrator rights, to change how your Mac charges. You'll be asked for your password once.")
           .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Button(m.helperOutdated ? "Update helper…" : "Install helper…") { m.installHelper() }
           .buttonStyle(.borderedProminent)
@@ -79,7 +79,7 @@ struct PanelView: View {
   private var limitHint: String {
     if !m.config.enabled { return "Off: macOS charges the way System Settings says." }
     if m.status?.macCalibrating == true {
-      return "macOS is calibrating the battery: it charges to 100% once and ignores every limit until done. Plateau brings it back to \(m.config.limit)% afterwards if Automatic Discharge is on."
+      return "macOS is calibrating the battery: it charges to 100% once and ignores every limit until done. Battery Tidemark brings it back to \(m.config.limit)% afterwards if Automatic Discharge is on."
     }
     return "At \(m.config.limit)% the charge is paused and the Mac runs on the charger alone: the battery is neither charged nor used. The limit holds while the Mac sleeps."
   }
@@ -125,7 +125,7 @@ struct PanelView: View {
                 value: $m.config.sailing, in: 1...20)
           .disabled(!m.config.sailingMode)
         if m.status?.ledControl ?? true {
-          Toggle("MagSafe light shows Plateau's status", isOn: $m.config.magsafeLED)
+          Toggle("MagSafe light shows Battery Tidemark's status", isOn: $m.config.magsafeLED)
         }
       }
       .toggleStyle(.checkbox)
@@ -180,7 +180,7 @@ struct PanelView: View {
           NSWorkspace.shared.open(URL(fileURLWithPath: Paths.dir + "/helper.log"))
         }
         Divider()
-        Button("Quit Plateau") { NSApp.terminate(nil) }
+        Button("Quit Battery Tidemark") { NSApp.terminate(nil) }
       } label: { Image(systemName: "ellipsis.circle") }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
     }

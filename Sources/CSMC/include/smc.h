@@ -11,8 +11,8 @@ int smc_write(const char *key, const uint8_t *buf, uint32_t size);
 uint32_t smc_key_count(void);
 int smc_key_at(uint32_t index, char key_out[5]);
 // Posts a Darwin notification (notify(3)).
-uint32_t plateau_notify_post(const char *name);
+uint32_t tidemark_notify_post(const char *name);
 // Reads the state of a Darwin notification. Returns 0 on success.
-int plateau_notify_state(const char *name, uint64_t *state);
+int tidemark_notify_state(const char *name, uint64_t *state);
 
 #endif
