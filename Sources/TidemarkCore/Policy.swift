@@ -106,7 +106,7 @@ public enum Policy {
     return "Adapter control paused until \(f.string(from: until)): the charger state kept changing"
   }
 
-  /// The charge target for normal limiting, following the AlDente rules:
+  /// The charge target for normal limiting:
   /// - below the limit: charge to the limit;
   /// - above it: pause at the current level (or go down to the limit when Automatic Discharge is on);
   /// - Sailing Mode: once the limit is reached, the target follows the charge down so macOS doesn't
