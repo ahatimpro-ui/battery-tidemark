@@ -12,7 +12,9 @@ permissions:
 jobs:
   policy-check:
     name: policy-check
-    runs-on: macos-latest
+    # An Intel Mac: the Apple silicon runners (macos-latest) were often too busy to start the job.
+    # GitHub supports this label until fall 2027; switch back to macos-latest before then.
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - name: Download the code
