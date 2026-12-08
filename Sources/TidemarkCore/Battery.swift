@@ -85,4 +85,16 @@ public enum BattLimit {
       return Int(t.drop { !$0.isNumber }.prefix { $0.isNumber })
     }
   }
+
+  /// macOS registers a new target at its next evaluation, within a minute or two, but only while the
+  /// charger is connected. A mismatch is only worth reporting after this long on the charger with the same target.
+  public static let applyGrace: TimeInterval = 180
+
+  /// Whether the firmware should already be enforcing the target.
+  /// - targetSetAt: when the target was last changed;
+  /// - onACSince: since when macOS has reported the charger as connected, or nil while on battery.
+  public static func overdue(targetSetAt: Date, onACSince: Date?, now: Date) -> Bool {
+    guard let ac = onACSince else { return false }
+    return now.timeIntervalSince(max(targetSetAt, ac)) > applyGrace
+  }
 }

@@ -146,6 +146,8 @@ final class Daemon {
   var registeredLimit: Int?
   var lastLimitCheck = Date.distantPast
   var targetSetAt = Date()
+  /// Since when macOS has reported the charger as connected (nil on battery, or while the adapter is cut).
+  var onACSince: Date?
   var warnedUnapplied = false
   var errors: [String] = []
   var lastLogged = ""
@@ -175,6 +177,10 @@ final class Daemon {
     let before = native.applied
     if let e = native.apply(d.native) { errs.append(e) }
     if native.applied != before { targetSetAt = Date(); warnedUnapplied = false; lastLimitCheck = .distantPast }
+    if b.pluggedIn != (onACSince != nil) {
+      onACSince = b.pluggedIn ? Date() : nil
+      if b.pluggedIn { warnedUnapplied = false; lastLimitCheck = .distantPast }
+    }
     checkRegisteredLimit(wanted: d.native, calibrating: b.macCalibrating)
     if d.adapterCut != hw.adapterIsCut { log("adapter signals before switching: \(b.adapterSignals)") }
     if let e = hw.setAdapterCut(d.adapterCut) { errs.append(e) }
@@ -201,11 +207,13 @@ final class Daemon {
   }
 
   /// Reads the limit the firmware enforces. macOS applies a new target within a minute or two
-  /// (at its next evaluation, a percent change or a plug event), so a mismatch is only reported after 3 minutes.
+  /// (at its next evaluation, a percent change or a plug event) and only while the charger is connected,
+  /// so a mismatch is only reported after 3 minutes on the charger.
   func checkRegisteredLimit(wanted: NativeTarget, calibrating: Bool) {
     let now = Date()
-    // Right after a change, check every 20 s; otherwise once a minute.
-    let interval: TimeInterval = now.timeIntervalSince(targetSetAt) < 240 ? 20 : 60
+    // Right after a change or a plug-in, check every 20 s; otherwise once a minute.
+    let since = max(targetSetAt, onACSince ?? targetSetAt)
+    let interval: TimeInterval = now.timeIntervalSince(since) < 240 ? 20 : 60
     guard now.timeIntervalSince(lastLimitCheck) >= interval else { return }
     lastLimitCheck = now
     let p = Process()
@@ -217,9 +225,10 @@ final class Daemon {
     p.waitUntilExit()
     let reg = BattLimit.registered(out).max()
     if reg != registeredLimit { log("firmware limit: \(reg.map { "\($0)%" } ?? "none")"); registeredLimit = reg }
-    if case .limit(let n) = wanted, reg != n, !calibrating, !warnedUnapplied, now.timeIntervalSince(targetSetAt) > 180 {
+    if case .limit(let n) = wanted, reg != n, !calibrating, !warnedUnapplied,
+       BattLimit.overdue(targetSetAt: targetSetAt, onACSince: onACSince, now: now) {
       warnedUnapplied = true
-      log("macOS has not applied the \(n)% limit after 3 min (firmware: \(reg.map { "\($0)%" } ?? "none")): \(native.current())")
+      log("macOS has not applied the \(n)% limit after 3 min on the charger (firmware: \(reg.map { "\($0)%" } ?? "none")): \(native.current())")
     }
   }
 

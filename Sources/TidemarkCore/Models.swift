@@ -1,6 +1,6 @@
 import Foundation
 
-public let tidemarkHelperVersion = 4
+public let tidemarkHelperVersion = 5
 
 /// The app was first called Plateau. The helper's label and folders keep that name on purpose: an
 /// installed helper, its settings and the backup of the user's macOS charge settings stay where they are.

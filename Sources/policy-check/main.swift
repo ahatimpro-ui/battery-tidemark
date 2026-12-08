@@ -184,6 +184,20 @@ do { // LED + disable + limits
 print("pmset -g battlimit")
 check("parses a registered limit", BattLimit.registered("Battery level limits:\n  {\n    chargeSocLimitSoc = 80;\n  }\n") == [80])
 check("no limit registered", BattLimit.registered("No battery level limits set\n").isEmpty)
+do {
+  func at(_ s: TimeInterval) -> Date { t0.addingTimeInterval(s) }
+  check("on battery: a limit is never reported as not applied",
+        !BattLimit.overdue(targetSetAt: at(0), onACSince: nil, now: at(3600)))
+  check("on the charger: not applied after 3 min is reported",
+        BattLimit.overdue(targetSetAt: at(0), onACSince: at(-60), now: at(181)))
+  check("on the charger: no report within the first 3 min",
+        !BattLimit.overdue(targetSetAt: at(0), onACSince: at(-60), now: at(179)))
+  check("plugged in after the change: waits 3 min from the plug-in",
+        !BattLimit.overdue(targetSetAt: at(0), onACSince: at(3000), now: at(3100))
+        && BattLimit.overdue(targetSetAt: at(0), onACSince: at(3000), now: at(3181)))
+  check("target changed while on the charger: waits 3 min from the change",
+        !BattLimit.overdue(targetSetAt: at(600), onACSince: at(0), now: at(700)))
+}
 
 print(failures == 0 ? "\nAll policy checks passed." : "\n\(failures) check(s) failed.")
 exit(failures == 0 ? 0 : 1)
