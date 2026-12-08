@@ -125,7 +125,7 @@ public enum Policy {
     } else if s.sailingDown {
       target = max(floor, min(s.target ?? L, b.percent, L))
     } else {
-      target = L + 10
+      target = L
     }
     s.target = target
     return target
