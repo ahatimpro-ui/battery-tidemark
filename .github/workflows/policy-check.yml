@@ -1,0 +1,27 @@
+name: Policy check
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  policy-check:
+    name: policy-check
+    # An Intel Mac: the Apple silicon runners (macos-latest) were often too busy to start the job.
+    # GitHub supports this label until fall 2027; switch back to macos-latest before then.
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - name: Download the code
+        uses: actions/checkout@v7
+
+      - name: Show the Swift version
+        run: swift --version
+
+      - name: Run the charging-logic tests
+        run: swift run policy-check
