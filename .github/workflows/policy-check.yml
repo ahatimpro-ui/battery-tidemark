@@ -1,0 +1,25 @@
+name: Policy check
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  policy-check:
+    name: policy-check
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download the code
+        uses: actions/checkout@v7
+
+      - name: Show the Swift version
+        run: swift --version
+
+      - name: Run the charging-logic tests
+        run: swift run policy-check
