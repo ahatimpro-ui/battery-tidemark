@@ -6,8 +6,8 @@ import TidemarkCore
 final class AppModel: ObservableObject {
   @Published var battery: BatteryInfo?
   @Published var status: HelperStatus?
-  @Published var appleHealth: String?       // "97%" as shown in System Information
-  @Published var condition: String?
+  @Published var appleHealth: Int?          // maximum capacity in %, as shown in System Information
+  @Published var condition: String?         // "Good", "Service Recommended"…
   @Published var helperInstalled = false
   @Published var busy = false
   @Published var launchAtLogin = false
@@ -40,7 +40,7 @@ final class AppModel: ObservableObject {
   var helperAlive: Bool { status.map { Date().timeIntervalSince($0.updated) < 30 } ?? false }
   var helperOutdated: Bool { helperAlive && (status?.helperVersion ?? 0) < tidemarkHelperVersion }
 
-  var menuText: String { battery.map { "\($0.percent)%" } ?? "–" }
+  var menuText: String { battery.map { Loc.fmt.percent($0.percent) } ?? "–" }
   var menuSymbol: String {
     guard let b = battery else { return "battery.0percent" }
     if status?.adapterCut == true && helperAlive { return "arrow.down.circle" }
@@ -56,9 +56,23 @@ final class AppModel: ObservableObject {
   }
 
   var headline: String {
-    if !helperInstalled { return battery.map { $0.charging ? "Charging" : ($0.pluggedIn ? "Plugged in" : "On battery") } ?? "" }
-    if !helperAlive { return "Helper not responding" }
+    if !helperInstalled { return battery.map { $0.charging ? L("Charging") : ($0.pluggedIn ? L("Plugged in") : L("On battery")) } ?? "" }
+    if !helperAlive { return L("Helper not responding") }
+    // A helper older than 6 only writes the English summary.
+    if let p = status?.phase, let text = PhaseText.text(p, Loc.strings) { return text }
     return status?.summary ?? ""
+  }
+
+  /// The helper's errors. The lockout notice is put into the user's language; the others are technical
+  /// and stay in English.
+  var errors: [String] {
+    guard let s = status else { return [] }
+    return s.errors.map { e in
+      if let until = s.lockoutUntil, e == Policy.lockoutSummary(until) {
+        return PhaseText.text(.adapterPaused(until: until), Loc.strings) ?? e
+      }
+      return e
+    }
   }
 
   // MARK: Refresh
@@ -82,10 +96,11 @@ final class AppModel: ObservableObject {
       p.waitUntilExit()
       guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
             let items = root["SPPowerDataType"] as? [[String: Any]] else { return }
-      var health: String?, cond: String?
+      var health: Int?, cond: String?
       for item in items {
         if let h = item["sppower_battery_health_info"] as? [String: Any] {
-          health = h["sppower_battery_health_maximum_capacity"] as? String
+          // A string such as "97%" (or "97 %", depending on the region).
+          health = (h["sppower_battery_health_maximum_capacity"] as? String).flatMap { Int($0.filter(\.isNumber)) }
           cond = h["sppower_battery_health"] as? String
         }
       }
@@ -132,9 +147,9 @@ final class AppModel: ObservableObject {
 
   func uninstallHelper() {
     let a = NSAlert()
-    a.messageText = "Remove the Battery Tidemark helper?"
-    a.informativeText = "Charging control stops, and your Mac goes back to the charge settings you had in System Settings before Battery Tidemark."
-    a.addButton(withTitle: "Remove"); a.addButton(withTitle: "Cancel")
+    a.messageText = L("Remove the Battery Tidemark helper?")
+    a.informativeText = L("Charging control stops, and your Mac goes back to the charge settings you had in System Settings before Battery Tidemark.")
+    a.addButton(withTitle: L("Remove")); a.addButton(withTitle: L("Cancel"))
     NSApp.activate(ignoringOtherApps: true)
     guard a.runModal() == .alertFirstButtonReturn else { return }
     runPrivileged(action: "uninstall", arguments: []) { _ in }
@@ -144,7 +159,10 @@ final class AppModel: ObservableObject {
     let script = ([resources + "/install.sh", action] + arguments)
       .map { "quoted form of \"" + $0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" }
       .joined(separator: " & \" \" & ")
-    let source = "do shell script \"/bin/sh \" & \(script) with prompt \"Battery Tidemark needs your password to \(action) its charging helper.\" with administrator privileges"
+    let prompt = (action == "install" ? L("Battery Tidemark needs your password to install its charging helper.")
+                                      : L("Battery Tidemark needs your password to uninstall its charging helper."))
+      .replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+    let source = "do shell script \"/bin/sh \" & \(script) with prompt \"\(prompt)\" with administrator privileges"
     busy = true
     NSApp.activate(ignoringOtherApps: true)
     DispatchQueue.main.async {
@@ -153,7 +171,8 @@ final class AppModel: ObservableObject {
       self.busy = false
       let cancelled = (err?[NSAppleScript.errorNumber] as? Int) == -128
       if let err, !cancelled {
-        let a = NSAlert(); a.messageText = "Couldn't \(action) the helper"
+        let a = NSAlert()
+        a.messageText = action == "install" ? L("Couldn't install the helper") : L("Couldn't uninstall the helper")
         a.informativeText = (err[NSAppleScript.errorMessage] as? String) ?? "\(err)"
         a.runModal()
       }
@@ -166,9 +185,10 @@ final class AppModel: ObservableObject {
 
   func confirmCalibrate() {
     let a = NSAlert()
-    a.messageText = "Calibrate the battery?"
-    a.informativeText = "Battery Tidemark will run your Mac on battery down to 15%, charge it to 100%, hold it there for an hour, then return to your limit. Keep the charger plugged in. It takes several hours; you can cancel at any time."
-    a.addButton(withTitle: "Start"); a.addButton(withTitle: "Cancel")
+    a.messageText = L("Calibrate the battery?")
+    a.informativeText = L("Battery Tidemark will run your Mac on battery down to %@, charge it to %@, hold it there for an hour, then return to your limit. Keep the charger plugged in. It takes several hours; you can cancel at any time.",
+                          Loc.fmt.percent(Policy.calibrationLow), Loc.fmt.percent(100))
+    a.addButton(withTitle: L("Start")); a.addButton(withTitle: L("Cancel"))
     NSApp.activate(ignoringOtherApps: true)
     if a.runModal() == .alertFirstButtonReturn { send("calibrate") }
   }

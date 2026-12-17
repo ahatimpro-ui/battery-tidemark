@@ -1,0 +1,93 @@
+/* Battery Tidemark: French. A no-break space (U+00A0) goes before : ; ? ! % and °C.
+   %@ is a value already formatted ("80%", "80 %"); %% is a literal percent sign.
+   `swift run policy-check` checks that both files have the same keys and that the code uses no missing key. */
+
+/* Menu bar panel */
+"No battery" = "Pas de batterie";
+"Charging" = "En charge";
+"Plugged in" = "Branché";
+"Helper not responding" = "L’assistant de charge ne répond pas";
+"The helper isn't responding. Try reinstalling it from the menu below." = "L’assistant de charge ne répond pas. Essayez de le réinstaller depuis le menu ci-dessous.";
+"Update the charging helper" = "Mettre à jour l’assistant de charge";
+"Install the charging helper" = "Installer l’assistant de charge";
+"Battery Tidemark needs a small background helper, which runs with administrator rights, to change how your Mac charges. You'll be asked for your password once." = "Battery Tidemark a besoin d’un petit assistant de charge, qui fonctionne en arrière-plan avec les droits d’administrateur, pour modifier la façon dont votre Mac se charge. Votre mot de passe vous sera demandé une seule fois.";
+"Update helper…" = "Mettre à jour l’assistant…";
+"Install helper…" = "Installer l’assistant…";
+"Charge limit" = "Limite de charge";
+"Off (%@)" = "Désactivée (%@)";
+"Off: macOS charges the way System Settings says." = "Désactivée : macOS charge selon les Réglages Système.";
+"macOS is calibrating the battery: it charges to %@ once and ignores every limit until done. Battery Tidemark brings it back to %@ afterwards if Automatic Discharge is on." = "macOS calibre la batterie : il la charge une fois jusqu’à %@ et ignore toute limite jusqu’à la fin. Battery Tidemark la ramène ensuite à %@ si la décharge automatique est activée.";
+"At %@ the charge is paused and the Mac runs on the charger alone: the battery is neither charged nor used. The limit holds while the Mac sleeps." = "À %@, la charge est mise en pause et le Mac fonctionne uniquement sur le chargeur : la batterie n’est ni chargée ni utilisée. La limite est maintenue pendant la veille.";
+"Top up" = "Charger à 100 %%";
+"Stop top up" = "Arrêter la charge à 100 %%";
+"Run on battery" = "Utiliser la batterie";
+"Calibrate" = "Calibrer";
+"Stop calibrating" = "Arrêter la calibration";
+"Options" = "Options";
+"Automatic Discharge: run on battery down to the limit when above it" = "Décharge automatique : utiliser la batterie jusqu’à la limite quand elle est dépassée";
+"Heat protection" = "Protection thermique";
+"Sailing Mode: no small top-ups at the limit" = "Sailing Mode : pas de petites recharges à la limite";
+"Charging resumes %@ below the limit (at %@)" = "La charge reprend %@ sous la limite (à %@)";
+"MagSafe light shows Battery Tidemark's status" = "Le voyant MagSafe indique l’état de Battery Tidemark";
+"Health" = "Santé";
+"Cycles" = "Cycles";
+"Temperature" = "Température";
+"Condition" = "État";
+"Capacity" = "Capacité";
+"Design" = "D’origine";
+"No battery found." = "Aucune batterie détectée.";
+"Open at login" = "Ouvrir à l’ouverture de session";
+"Reinstall helper…" = "Réinstaller l’assistant…";
+"Remove helper and restore macOS settings…" = "Supprimer l’assistant et rétablir les réglages de macOS…";
+"Open Battery Settings" = "Ouvrir les réglages Batterie";
+"Show helper log" = "Afficher le journal de l’assistant";
+"Quit Battery Tidemark" = "Quitter Battery Tidemark";
+
+/* Battery condition, as macOS reports it */
+"Good" = "Bon";
+"Normal" = "Normal";
+"Fair" = "Moyen";
+"Poor" = "Mauvais";
+"Service Recommended" = "Réparation recommandée";
+"Check Battery" = "Vérifier la batterie";
+"Replace Soon" = "À remplacer bientôt";
+"Replace Now" = "À remplacer maintenant";
+
+/* Dialogs */
+"Remove the Battery Tidemark helper?" = "Supprimer l’assistant de charge de Battery Tidemark ?";
+"Charging control stops, and your Mac goes back to the charge settings you had in System Settings before Battery Tidemark." = "Le contrôle de la charge s’arrête, et votre Mac retrouve les réglages de charge que vous aviez dans les Réglages Système avant Battery Tidemark.";
+"Remove" = "Supprimer";
+"Cancel" = "Annuler";
+"Battery Tidemark needs your password to install its charging helper." = "Battery Tidemark a besoin de votre mot de passe pour installer son assistant de charge.";
+"Battery Tidemark needs your password to uninstall its charging helper." = "Battery Tidemark a besoin de votre mot de passe pour supprimer son assistant de charge.";
+"Couldn't install the helper" = "Impossible d’installer l’assistant de charge";
+"Couldn't uninstall the helper" = "Impossible de supprimer l’assistant de charge";
+"Calibrate the battery?" = "Calibrer la batterie ?";
+"Battery Tidemark will run your Mac on battery down to %@, charge it to %@, hold it there for an hour, then return to your limit. Keep the charger plugged in. It takes several hours; you can cancel at any time." = "Battery Tidemark va faire fonctionner votre Mac sur batterie jusqu’à %@, le recharger jusqu’à %@, le maintenir à ce niveau pendant une heure, puis revenir à votre limite. Laissez le chargeur branché. L’opération dure plusieurs heures ; vous pouvez l’annuler à tout moment.";
+"Start" = "Démarrer";
+
+/* Status, written by the helper as a phase (TidemarkCore/Phase.swift) */
+"Paused: macOS manages charging" = "En pause : macOS gère la charge";
+"On battery" = "Sur batterie";
+"Charging to %@" = "Charge jusqu’à %@";
+"Holding at %@: running on the charger" = "Maintien à %@ : le Mac fonctionne sur le chargeur";
+"Sailing at %@: charging resumes at %@" = "Sailing Mode à %@ : la charge reprend à %@";
+"Not charging" = "Pas en charge";
+"Fully charged" = "Charge complète";
+"Discharging to %@" = "Décharge jusqu’à %@";
+"Charging paused (paused: battery %@)" = "Charge en pause (batterie à %@)";
+"Topping up to %@" = "Charge à %@ en cours";
+"Topping up to %@ (paused: battery %@)" = "Charge à %@ en pause (batterie à %@)";
+"Top up: plug in the charger" = "Charge à 100 %% : branchez le chargeur";
+"Top up: plug in the charger (paused: battery %@)" = "Charge à 100 %% : branchez le chargeur (en pause, batterie à %@)";
+"Calibrating 1/3: draining to %@" = "Calibration 1/3 : décharge jusqu’à %@";
+"Calibrating 2/3: charging to %@" = "Calibration 2/3 : charge jusqu’à %@";
+"Calibrating 2/3: plug in the charger" = "Calibration 2/3 : branchez le chargeur";
+"Calibrating 3/3: holding at %@ (%@ left)" = "Calibration 3/3 : maintien à %@ (encore %@)";
+"macOS is calibrating the battery: it charges to %@ and ignores limits until done" = "macOS calibre la batterie : il la charge jusqu’à %@ et ignore les limites jusqu’à la fin";
+"Running on battery (manual)" = "Utilisation de la batterie (manuelle)";
+"Run on battery: stopped at %@" = "Utiliser la batterie : arrêt à %@";
+"Waiting %@ before switching the adapter" = "Attente de %@ avant de basculer le chargeur";
+"Adapter control paused until %@: the charger state kept changing" = "Contrôle du chargeur suspendu jusqu’à %@ : son état changeait sans cesse";
+"No battery found" = "Aucune batterie détectée";
+"Helper stopped" = "Assistant de charge arrêté";

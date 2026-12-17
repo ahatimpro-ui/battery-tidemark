@@ -8,8 +8,8 @@ struct PanelView: View {
     VStack(alignment: .leading, spacing: 12) {
       header
       if !m.helperInstalled || m.helperOutdated { installCard }
-      else if !m.helperAlive { warning("The helper isn't responding. Try reinstalling it from the menu below.") }
-      if let errs = m.status?.errors, !errs.isEmpty, m.helperAlive { warning(errs.joined(separator: "\n")) }
+      else if !m.helperAlive { warning(L("The helper isn't responding. Try reinstalling it from the menu below.")) }
+      if !m.errors.isEmpty, m.helperAlive { warning(m.errors.joined(separator: "\n")) }
       limitCard
       actions
       options
@@ -28,7 +28,7 @@ struct PanelView: View {
       BatteryGauge(percent: m.battery?.percent ?? 0, limit: m.config.enabled ? m.config.limit : 100,
                    charging: m.battery?.charging ?? false)
       VStack(alignment: .leading, spacing: 3) {
-        Text(m.battery.map { "\($0.percent)%" } ?? "No battery").font(.system(size: 26, weight: .semibold, design: .rounded))
+        Text(m.battery.map { Loc.fmt.percent($0.percent) } ?? L("No battery")).font(.system(size: 26, weight: .semibold, design: .rounded))
         Text(m.headline).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         if let b = m.battery { PowerFlow(b: b) }
       }
@@ -41,11 +41,11 @@ struct PanelView: View {
   private var installCard: some View {
     Card {
       VStack(alignment: .leading, spacing: 8) {
-        Label(m.helperOutdated ? "Update the charging helper" : "Install the charging helper", systemImage: "lock.shield")
+        Label(m.helperOutdated ? L("Update the charging helper") : L("Install the charging helper"), systemImage: "lock.shield")
           .font(.headline)
-        Text("Battery Tidemark needs a small background helper, which runs with administrator rights, to change how your Mac charges. You'll be asked for your password once.")
+        Text(L("Battery Tidemark needs a small background helper, which runs with administrator rights, to change how your Mac charges. You'll be asked for your password once."))
           .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        Button(m.helperOutdated ? "Update helper…" : "Install helper…") { m.installHelper() }
+        Button(m.helperOutdated ? L("Update helper…") : L("Install helper…")) { m.installHelper() }
           .buttonStyle(.borderedProminent)
       }
     }
@@ -62,10 +62,10 @@ struct PanelView: View {
     Card {
       VStack(alignment: .leading, spacing: 6) {
         HStack {
-          Toggle(isOn: $m.config.enabled) { Text("Charge limit").font(.headline) }
+          Toggle(isOn: $m.config.enabled) { Text(L("Charge limit")).font(.headline) }
             .toggleStyle(.switch).controlSize(.small)
           Spacer()
-          Text(m.config.limit >= 100 ? "Off (100%)" : "\(m.config.limit)%")
+          Text(m.config.limit >= 100 ? L("Off (%@)", Loc.fmt.percent(100)) : Loc.fmt.percent(m.config.limit))
             .font(.system(.title3, design: .rounded).weight(.semibold)).monospacedDigit()
         }
         Slider(value: Binding(get: { Double(m.config.limit) }, set: { m.config.limit = Int($0.rounded()) }),
@@ -77,11 +77,13 @@ struct PanelView: View {
   }
 
   private var limitHint: String {
-    if !m.config.enabled { return "Off: macOS charges the way System Settings says." }
+    if !m.config.enabled { return L("Off: macOS charges the way System Settings says.") }
     if m.status?.macCalibrating == true {
-      return "macOS is calibrating the battery: it charges to 100% once and ignores every limit until done. Battery Tidemark brings it back to \(m.config.limit)% afterwards if Automatic Discharge is on."
+      return L("macOS is calibrating the battery: it charges to %@ once and ignores every limit until done. Battery Tidemark brings it back to %@ afterwards if Automatic Discharge is on.",
+               Loc.fmt.percent(100), Loc.fmt.percent(m.config.limit))
     }
-    return "At \(m.config.limit)% the charge is paused and the Mac runs on the charger alone: the battery is neither charged nor used. The limit holds while the Mac sleeps."
+    return L("At %@ the charge is paused and the Mac runs on the charger alone: the battery is neither charged nor used. The limit holds while the Mac sleeps.",
+             Loc.fmt.percent(m.config.limit))
   }
 
   // MARK: Actions
@@ -90,42 +92,44 @@ struct PanelView: View {
     let mode = m.status?.mode ?? "normal"
     return HStack(spacing: 8) {
       if mode == "topUp" {
-        ActionButton(title: "Stop top up", symbol: "xmark.circle", active: true) { m.send("cancel") }
+        ActionButton(title: L("Stop top up"), symbol: "xmark.circle", active: true) { m.send("cancel") }
       } else {
-        ActionButton(title: "Top up", symbol: "bolt.batteryblock", active: false) { m.send("topup") }
+        ActionButton(title: L("Top up"), symbol: "bolt.batteryblock", active: false) { m.send("topup") }
       }
-      ActionButton(title: "Run on battery", symbol: "powerplug", active: m.config.forceDischarge) {
+      ActionButton(title: L("Run on battery"), symbol: "powerplug", active: m.config.forceDischarge) {
         m.config.forceDischarge.toggle()
       }
       if mode.hasPrefix("calibrate") {
-        ActionButton(title: "Stop calibrating", symbol: "xmark.circle", active: true) { m.send("cancel") }
+        ActionButton(title: L("Stop calibrating"), symbol: "xmark.circle", active: true) { m.send("cancel") }
       } else {
-        ActionButton(title: "Calibrate", symbol: "arrow.triangle.2.circlepath", active: false) { m.confirmCalibrate() }
+        ActionButton(title: L("Calibrate"), symbol: "arrow.triangle.2.circlepath", active: false) { m.confirmCalibrate() }
       }
     }
+    .fixedSize(horizontal: false, vertical: true)
     .disabled(!m.helperAlive || !m.config.enabled)
   }
 
   // MARK: Options
 
   private var options: some View {
-    DisclosureGroup("Options") {
+    DisclosureGroup(L("Options")) {
       VStack(alignment: .leading, spacing: 8) {
-        Toggle("Automatic Discharge: run on battery down to the limit when above it", isOn: $m.config.dischargeAboveLimit)
+        Toggle(L("Automatic Discharge: run on battery down to the limit when above it"), isOn: $m.config.dischargeAboveLimit)
         HStack {
-          Toggle("Heat protection", isOn: $m.config.heatProtection)
+          Toggle(L("Heat protection"), isOn: $m.config.heatProtection)
           Spacer()
           Picker("", selection: $m.config.heatThreshold) {
-            ForEach([35.0, 38.0, 40.0, 42.0], id: \.self) { Text("\(Int($0)) °C").tag($0) }
+            ForEach([35.0, 38.0, 40.0, 42.0], id: \.self) { Text(Loc.fmt.celsius($0)).tag($0) }
           }
           .labelsHidden().frame(width: 80).disabled(!m.config.heatProtection)
         }
-        Toggle("Sailing Mode: no small top-ups at the limit", isOn: $m.config.sailingMode)
-        Stepper("Charging resumes \(m.config.sailing)% below the limit (at \(max(m.config.limit - m.config.sailing, 1))%)",
+        Toggle(L("Sailing Mode: no small top-ups at the limit"), isOn: $m.config.sailingMode)
+        Stepper(L("Charging resumes %@ below the limit (at %@)", Loc.fmt.percent(m.config.sailing),
+                  Loc.fmt.percent(max(m.config.limit - m.config.sailing, 1))),
                 value: $m.config.sailing, in: 1...20)
           .disabled(!m.config.sailingMode)
         if m.status?.ledControl ?? true {
-          Toggle("MagSafe light shows Battery Tidemark's status", isOn: $m.config.magsafeLED)
+          Toggle(L("MagSafe light shows Battery Tidemark's status"), isOn: $m.config.magsafeLED)
         }
       }
       .toggleStyle(.checkbox)
@@ -142,18 +146,19 @@ struct PanelView: View {
       if let b = m.battery {
         Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 4) {
           GridRow {
-            Stat(label: "Health", value: m.appleHealth ?? (b.designCapacity > 0 ? "\(Int((Double(b.fullChargeCapacity) / Double(b.designCapacity) * 100).rounded()))%" : "–"))
-            Stat(label: "Cycles", value: "\(b.cycleCount)")
-            Stat(label: "Temperature", value: b.temperature.map { String(format: "%.1f °C", $0) } ?? "–")
+            Stat(label: L("Health"), value: (m.appleHealth ?? (b.designCapacity > 0 ? Int((Double(b.fullChargeCapacity) / Double(b.designCapacity) * 100).rounded()) : nil))
+              .map { Loc.fmt.percent($0) } ?? "–")
+            Stat(label: L("Cycles"), value: "\(b.cycleCount)")
+            Stat(label: L("Temperature"), value: b.temperature.map { Loc.fmt.celsius($0, decimals: 1) } ?? "–")
           }
           GridRow {
-            Stat(label: "Condition", value: m.condition ?? "–")
-            Stat(label: "Capacity", value: "\(b.fullChargeCapacity) mAh")
-            Stat(label: "Design", value: "\(b.designCapacity) mAh")
+            Stat(label: L("Condition"), value: m.condition.map { L($0) } ?? "–")
+            Stat(label: L("Capacity"), value: Loc.fmt.milliampHours(b.fullChargeCapacity))
+            Stat(label: L("Design"), value: Loc.fmt.milliampHours(b.designCapacity))
           }
         }
       } else {
-        Text("No battery found.").foregroundStyle(.secondary)
+        Text(L("No battery found.")).foregroundStyle(.secondary)
       }
     }
   }
@@ -162,25 +167,25 @@ struct PanelView: View {
 
   private var footer: some View {
     HStack {
-      Toggle("Open at login", isOn: Binding(get: { m.launchAtLogin }, set: { m.setLaunchAtLogin($0) }))
+      Toggle(L("Open at login"), isOn: Binding(get: { m.launchAtLogin }, set: { m.setLaunchAtLogin($0) }))
         .toggleStyle(.checkbox).font(.caption)
       Spacer()
       Menu {
         if m.helperInstalled {
-          Button("Reinstall helper…") { m.installHelper() }
-          Button("Remove helper and restore macOS settings…") { m.uninstallHelper() }
+          Button(L("Reinstall helper…")) { m.installHelper() }
+          Button(L("Remove helper and restore macOS settings…")) { m.uninstallHelper() }
         } else {
-          Button("Install helper…") { m.installHelper() }
+          Button(L("Install helper…")) { m.installHelper() }
         }
         Divider()
-        Button("Open Battery Settings") {
+        Button(L("Open Battery Settings")) {
           NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension")!)
         }
-        Button("Show helper log") {
+        Button(L("Show helper log")) {
           NSWorkspace.shared.open(URL(fileURLWithPath: Paths.dir + "/helper.log"))
         }
         Divider()
-        Button("Quit Battery Tidemark") { NSApp.terminate(nil) }
+        Button(L("Quit Battery Tidemark")) { NSApp.terminate(nil) }
       } label: { Image(systemName: "ellipsis.circle") }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
     }
@@ -215,9 +220,10 @@ struct ActionButton: View {
     Button(action: action) {
       VStack(spacing: 4) {
         Image(systemName: symbol).font(.system(size: 15))
-        Text(title).font(.caption2).lineLimit(1).minimumScaleFactor(0.8)
+        // Two lines for the longer French labels; the row keeps the three buttons the same height.
+        Text(title).font(.caption2).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.8)
       }
-      .frame(maxWidth: .infinity).padding(.vertical, 7)
+      .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.vertical, 7)
       .background(RoundedRectangle(cornerRadius: 9).fill(active ? Color.accentColor.opacity(0.25) : Color.primary.opacity(0.06)))
       .contentShape(Rectangle())
     }
@@ -230,11 +236,11 @@ struct PowerFlow: View {
   var body: some View {
     let w = b.batteryWatts
     HStack(spacing: 8) {
-      if b.pluggedIn, b.systemInMW > 0 { flow("powerplug", String(format: "%.1f W", Double(b.systemInMW) / 1000)) }
-      if b.systemLoadMW > 0 { flow("laptopcomputer", String(format: "%.1f W", Double(b.systemLoadMW) / 1000)) }
-      if abs(w) >= 0.1 { flow(w > 0 ? "arrow.up.circle" : "arrow.down.circle", String(format: "%+.1f W", w)) }
+      if b.pluggedIn, b.systemInMW > 0 { flow("powerplug", Loc.fmt.watts(Double(b.systemInMW) / 1000)) }
+      if b.systemLoadMW > 0 { flow("laptopcomputer", Loc.fmt.watts(Double(b.systemLoadMW) / 1000)) }
+      if abs(w) >= 0.1 { flow(w > 0 ? "arrow.up.circle" : "arrow.down.circle", Loc.fmt.watts(w, signed: true)) }
       if let mins = b.minutesRemaining, b.charging || !b.pluggedIn {
-        flow("clock", mins >= 60 ? "\(mins / 60) h \(mins % 60) min" : "\(mins) min")
+        flow("clock", Loc.fmt.duration(minutes: mins))
       }
     }
     .font(.caption).foregroundStyle(.secondary)

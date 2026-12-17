@@ -1,0 +1,93 @@
+/* Battery Tidemark: English. Each key is the English text, so each value repeats its key.
+   %@ is a value already formatted ("80%", "80 %"); %% is a literal percent sign.
+   `swift run policy-check` checks that both files have the same keys and that the code uses no missing key. */
+
+/* Menu bar panel */
+"No battery" = "No battery";
+"Charging" = "Charging";
+"Plugged in" = "Plugged in";
+"Helper not responding" = "Helper not responding";
+"The helper isn't responding. Try reinstalling it from the menu below." = "The helper isn't responding. Try reinstalling it from the menu below.";
+"Update the charging helper" = "Update the charging helper";
+"Install the charging helper" = "Install the charging helper";
+"Battery Tidemark needs a small background helper, which runs with administrator rights, to change how your Mac charges. You'll be asked for your password once." = "Battery Tidemark needs a small background helper, which runs with administrator rights, to change how your Mac charges. You'll be asked for your password once.";
+"Update helper…" = "Update helper…";
+"Install helper…" = "Install helper…";
+"Charge limit" = "Charge limit";
+"Off (%@)" = "Off (%@)";
+"Off: macOS charges the way System Settings says." = "Off: macOS charges the way System Settings says.";
+"macOS is calibrating the battery: it charges to %@ once and ignores every limit until done. Battery Tidemark brings it back to %@ afterwards if Automatic Discharge is on." = "macOS is calibrating the battery: it charges to %@ once and ignores every limit until done. Battery Tidemark brings it back to %@ afterwards if Automatic Discharge is on.";
+"At %@ the charge is paused and the Mac runs on the charger alone: the battery is neither charged nor used. The limit holds while the Mac sleeps." = "At %@ the charge is paused and the Mac runs on the charger alone: the battery is neither charged nor used. The limit holds while the Mac sleeps.";
+"Top up" = "Top up";
+"Stop top up" = "Stop top up";
+"Run on battery" = "Run on battery";
+"Calibrate" = "Calibrate";
+"Stop calibrating" = "Stop calibrating";
+"Options" = "Options";
+"Automatic Discharge: run on battery down to the limit when above it" = "Automatic Discharge: run on battery down to the limit when above it";
+"Heat protection" = "Heat protection";
+"Sailing Mode: no small top-ups at the limit" = "Sailing Mode: no small top-ups at the limit";
+"Charging resumes %@ below the limit (at %@)" = "Charging resumes %@ below the limit (at %@)";
+"MagSafe light shows Battery Tidemark's status" = "MagSafe light shows Battery Tidemark's status";
+"Health" = "Health";
+"Cycles" = "Cycles";
+"Temperature" = "Temperature";
+"Condition" = "Condition";
+"Capacity" = "Capacity";
+"Design" = "Design";
+"No battery found." = "No battery found.";
+"Open at login" = "Open at login";
+"Reinstall helper…" = "Reinstall helper…";
+"Remove helper and restore macOS settings…" = "Remove helper and restore macOS settings…";
+"Open Battery Settings" = "Open Battery Settings";
+"Show helper log" = "Show helper log";
+"Quit Battery Tidemark" = "Quit Battery Tidemark";
+
+/* Battery condition, as macOS reports it */
+"Good" = "Good";
+"Normal" = "Normal";
+"Fair" = "Fair";
+"Poor" = "Poor";
+"Service Recommended" = "Service Recommended";
+"Check Battery" = "Check Battery";
+"Replace Soon" = "Replace Soon";
+"Replace Now" = "Replace Now";
+
+/* Dialogs */
+"Remove the Battery Tidemark helper?" = "Remove the Battery Tidemark helper?";
+"Charging control stops, and your Mac goes back to the charge settings you had in System Settings before Battery Tidemark." = "Charging control stops, and your Mac goes back to the charge settings you had in System Settings before Battery Tidemark.";
+"Remove" = "Remove";
+"Cancel" = "Cancel";
+"Battery Tidemark needs your password to install its charging helper." = "Battery Tidemark needs your password to install its charging helper.";
+"Battery Tidemark needs your password to uninstall its charging helper." = "Battery Tidemark needs your password to uninstall its charging helper.";
+"Couldn't install the helper" = "Couldn't install the helper";
+"Couldn't uninstall the helper" = "Couldn't uninstall the helper";
+"Calibrate the battery?" = "Calibrate the battery?";
+"Battery Tidemark will run your Mac on battery down to %@, charge it to %@, hold it there for an hour, then return to your limit. Keep the charger plugged in. It takes several hours; you can cancel at any time." = "Battery Tidemark will run your Mac on battery down to %@, charge it to %@, hold it there for an hour, then return to your limit. Keep the charger plugged in. It takes several hours; you can cancel at any time.";
+"Start" = "Start";
+
+/* Status, written by the helper as a phase (TidemarkCore/Phase.swift) */
+"Paused: macOS manages charging" = "Paused: macOS manages charging";
+"On battery" = "On battery";
+"Charging to %@" = "Charging to %@";
+"Holding at %@: running on the charger" = "Holding at %@: running on the charger";
+"Sailing at %@: charging resumes at %@" = "Sailing at %@: charging resumes at %@";
+"Not charging" = "Not charging";
+"Fully charged" = "Fully charged";
+"Discharging to %@" = "Discharging to %@";
+"Charging paused (paused: battery %@)" = "Charging paused (paused: battery %@)";
+"Topping up to %@" = "Topping up to %@";
+"Topping up to %@ (paused: battery %@)" = "Topping up to %@ (paused: battery %@)";
+"Top up: plug in the charger" = "Top up: plug in the charger";
+"Top up: plug in the charger (paused: battery %@)" = "Top up: plug in the charger (paused: battery %@)";
+"Calibrating 1/3: draining to %@" = "Calibrating 1/3: draining to %@";
+"Calibrating 2/3: charging to %@" = "Calibrating 2/3: charging to %@";
+"Calibrating 2/3: plug in the charger" = "Calibrating 2/3: plug in the charger";
+"Calibrating 3/3: holding at %@ (%@ left)" = "Calibrating 3/3: holding at %@ (%@ left)";
+"macOS is calibrating the battery: it charges to %@ and ignores limits until done" = "macOS is calibrating the battery: it charges to %@ and ignores limits until done";
+"Running on battery (manual)" = "Running on battery (manual)";
+"Run on battery: stopped at %@" = "Run on battery: stopped at %@";
+"Waiting %@ before switching the adapter" = "Waiting %@ before switching the adapter";
+"Adapter control paused until %@: the charger state kept changing" = "Adapter control paused until %@: the charger state kept changing";
+"No battery found" = "No battery found";
+"Helper stopped" = "Helper stopped";

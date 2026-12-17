@@ -39,9 +39,12 @@ public struct Decision: Equatable {
   public var native: NativeTarget
   public var adapterCut: Bool
   public var led: LEDMode
-  public var summary: String
+  /// What is happening, for the app to put into words in the user's language.
+  public var phase: Phase
   /// Keep the Mac from idle-sleeping until a discharge has reached the limit.
   public var preventSleep = false
+  /// The phase in English, for the helper's log and for older versions of the app.
+  public var summary: String { PhaseText.english(phase) }
 }
 
 public enum Policy {
@@ -79,32 +82,29 @@ public enum Policy {
     s.cutStarts.removeAll { now.timeIntervalSince($0) >= flapWindow }
 
     if d.adapterCut && !wasCut {
-      var denied: String? = nil
+      var denied: Phase? = nil
       if let until = s.lockoutUntil {
-        denied = lockoutSummary(until)
+        denied = .adapterPaused(until: until)
       } else if let r = s.lastRelease, now.timeIntervalSince(r) < cutCooldown {
-        denied = "Waiting \(Int((cutCooldown - now.timeIntervalSince(r)).rounded(.up))) s before switching the adapter"
+        denied = .waitingToSwitch(seconds: Int((cutCooldown - now.timeIntervalSince(r)).rounded(.up)))
       } else if s.cutStarts.count + 1 >= flapMaxCuts {
         s.lockoutUntil = now.addingTimeInterval(lockoutDuration)
-        denied = lockoutSummary(s.lockoutUntil!)
+        denied = .adapterPaused(until: s.lockoutUntil!)
       } else {
         s.cutStarts.append(now)
       }
-      if let msg = denied {
+      if let phase = denied {
         s.cut = nil
         d.adapterCut = false
         d.preventSleep = false
         d.led = c.magsafeLED && b.pluggedIn ? (b.charging ? .orange : .green) : .system
-        d.summary = msg
+        d.phase = phase
       }
     }
     if wasCut && !d.adapterCut { s.lastRelease = now }
   }
 
-  public static func lockoutSummary(_ until: Date) -> String {
-    let f = DateFormatter(); f.dateFormat = "HH:mm"
-    return "Adapter control paused until \(f.string(from: until)): the charger state kept changing"
-  }
+  public static func lockoutSummary(_ until: Date) -> String { PhaseText.english(.adapterPaused(until: until)) }
 
   /// The charge target for normal limiting:
   /// - below the limit: charge to the limit;
@@ -151,7 +151,7 @@ public enum Policy {
       s = PolicyState()
       s.lastCommandID = keep.lastCommandID
       s.cutStarts = keep.cutStarts; s.lastRelease = keep.lastRelease; s.lockoutUntil = keep.lockoutUntil
-      return Decision(native: .system, adapterCut: false, led: .system, summary: "Paused: macOS manages charging")
+      return Decision(native: .system, adapterCut: false, led: .system, phase: .disabled)
     }
 
     // 3. Heat protection, with 2 °C of hysteresis.
@@ -172,7 +172,8 @@ public enum Policy {
       if case .limit(let n) = t, n <= level { return t }
       return .limit(min(level, 100))
     }
-    let hot = s.heatPaused ? " (paused: battery \(Int((b.temperature ?? 0).rounded())) °C)" : ""
+    // The battery temperature while heat protection pauses charging, for the status text.
+    let hot: Int? = s.heatPaused ? Int((b.temperature ?? 0).rounded()) : nil
 
     // 4. Special modes.
     switch s.mode {
@@ -180,19 +181,19 @@ public enum Policy {
       if b.fullyCharged || b.percent >= 100 { s.mode = .normal; break }
       s.cut = nil
       return Decision(native: heatAdjusted(.off), adapterCut: false, led: led(cut: false),
-                      summary: (b.pluggedIn ? "Topping up to 100%" : "Top up: plug in the charger") + hot)
+                      phase: .topUp(pluggedIn: b.pluggedIn, heatPaused: hot))
     case .calibrateDischarge:
       if b.percent <= calibrationLow { s.mode = .calibrateCharge; fallthrough }
       let cut = canCut
       s.cut = cut ? .calibration : nil
       return Decision(native: .off, adapterCut: cut, led: led(cut: cut),
-                      summary: "Calibrating 1/3: draining to \(calibrationLow)%")
+                      phase: .calibrationDrain(target: calibrationLow))
     case .calibrateCharge:
       if b.fullyCharged || b.percent >= 100 { s.mode = .calibrateHold; s.holdUntil = now.addingTimeInterval(calibrationHold) }
       else {
         s.cut = nil
         return Decision(native: .off, adapterCut: false, led: led(cut: false),
-                        summary: b.pluggedIn ? "Calibrating 2/3: charging to 100%" : "Calibrating 2/3: plug in the charger")
+                        phase: .calibrationCharge(pluggedIn: b.pluggedIn))
       }
       fallthrough
     case .calibrateHold:
@@ -201,7 +202,7 @@ public enum Policy {
       s.cut = nil
       let mins = Int((until.timeIntervalSince(now) / 60).rounded(.up))
       return Decision(native: .off, adapterCut: false, led: led(cut: false),
-                      summary: "Calibrating 3/3: holding at 100% (\(mins) min left)")
+                      phase: .calibrationHold(minutesLeft: mins))
     case .normal: break
     }
 
@@ -213,13 +214,13 @@ public enum Policy {
       s.cut = cut ? .manual : nil
       let native = heatAdjusted(L >= 100 ? .off : .limit(chargeTarget(c, b, &s)))
       return Decision(native: native, adapterCut: cut, led: led(cut: cut),
-                      summary: cut ? "Running on battery (manual)" : (b.pluggedIn ? "Run on battery: stopped at \(safetyFloor)%" : "On battery"))
+                      phase: cut ? .runOnBattery : (b.pluggedIn ? .runOnBatteryStopped(floor: safetyFloor) : .onBattery))
     }
 
     guard L < 100 else {
       s.cut = nil; s.target = nil; s.sailingDown = false
-      let summary = !b.pluggedIn ? "On battery" : b.charging ? "Charging to 100%" : (b.fullyCharged ? "Fully charged" : "Not charging")
-      return Decision(native: heatAdjusted(.off), adapterCut: false, led: led(cut: false), summary: summary)
+      let phase: Phase = !b.pluggedIn ? .onBattery : b.charging ? .charging(target: 100) : (b.fullyCharged ? .fullyCharged : .notCharging)
+      return Decision(native: heatAdjusted(.off), adapterCut: false, led: led(cut: false), phase: phase)
     }
 
     let target = chargeTarget(c, b, &s)
@@ -230,7 +231,7 @@ public enum Policy {
     if b.macCalibrating {
       s.cut = nil
       return Decision(native: native, adapterCut: false, led: led(cut: false),
-                      summary: b.pluggedIn ? "macOS is calibrating the battery: it charges to 100% and ignores limits until done" : "On battery")
+                      phase: b.pluggedIn ? .macCalibrating : .onBattery)
     }
 
     // Automatic Discharge: the only time the adapter is switched off. Above the limit, the Mac runs on
@@ -243,14 +244,14 @@ public enum Policy {
     }
     let cut = s.cut != nil
 
-    let summary: String
-    if !b.pluggedIn { summary = "On battery" }
-    else if cut { summary = "Discharging to \(L)%" }
-    else if s.heatPaused { summary = "Charging paused" + hot }
-    else if b.charging { summary = "Charging to \(target)%" }
-    else if b.percent >= L { summary = "Holding at \(b.percent)%: running on the charger" }
-    else if s.sailingDown { summary = "Sailing at \(b.percent)%: charging resumes at \(max(L - c.sailing, 1))%" }
-    else { summary = "Not charging" }
-    return Decision(native: native, adapterCut: cut, led: led(cut: cut), summary: summary, preventSleep: cut)
+    let phase: Phase
+    if !b.pluggedIn { phase = .onBattery }
+    else if cut { phase = .discharging(target: L) }
+    else if let t = hot { phase = .heatPaused(temperature: t) }
+    else if b.charging { phase = .charging(target: target) }
+    else if b.percent >= L { phase = .holding(percent: b.percent) }
+    else if s.sailingDown { phase = .sailing(percent: b.percent, resumeAt: max(L - c.sailing, 1)) }
+    else { phase = .notCharging }
+    return Decision(native: native, adapterCut: cut, led: led(cut: cut), phase: phase, preventSleep: cut)
   }
 }

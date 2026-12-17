@@ -199,5 +199,117 @@ do {
         !BattLimit.overdue(targetSetAt: at(600), onACSince: at(0), now: at(700)))
 }
 
+print("Status text and translations (run from the repository root)")
+do {
+  let N = "\u{a0}"
+  func table(_ lang: String) -> [String: String]? {
+    NSDictionary(contentsOfFile: "Support/\(lang).lproj/Localizable.strings") as? [String: String]
+  }
+  let en = table("en") ?? [:], fr = table("fr") ?? [:]
+  check("both translation files are readable", !en.isEmpty && !fr.isEmpty)
+  check("English and French have the same keys", Set(en.keys) == Set(fr.keys),
+        "only en: \(Set(en.keys).subtracting(fr.keys).sorted()), only fr: \(Set(fr.keys).subtracting(en.keys).sorted())")
+  check("each English value repeats its key", en.allSatisfy { $0.key == $0.value }, "\(en.filter { $0.key != $0.value }.keys.sorted())")
+
+  // Placeholders: %@, or %1$@ in a translation that reorders values; %% is a literal percent sign.
+  func placeholders(_ s: String) -> Int { s.matches(of: #/%(\d\$)?@/#).count }
+  func strayPercent(_ s: String) -> Bool { s.replacing(#/%(\d\$)?@|%%/#, with: "").contains("%") }
+  let bad = fr.filter { placeholders($0.key) != placeholders($0.value) || strayPercent($0.key) || strayPercent($0.value) }
+  check("every translation keeps its values, and a percent sign is written %%", bad.isEmpty, "\(bad.keys.sorted())")
+
+  // French typography: a no-break space before : ; ? ! and %.
+  let tight = fr.values.filter { v in
+    let t = Array(v.replacing(#/%(\d\$)?@/#, with: "X").replacing("%%", with: "%"))
+    return t.indices.contains { i in ":;?!%".contains(t[i]) && (i == 0 || (t[i - 1] != "\u{a0}" && t[i - 1] != "\u{202f}")) }
+  }
+  check("French: a no-break space before : ; ? ! and %", tight.isEmpty, "\(tight.sorted())")
+
+  // Every key the app uses through L("…") is in the files.
+  var used: [String] = []
+  for f in (try? FileManager.default.contentsOfDirectory(atPath: "Sources/BatteryTidemark")) ?? [] where f.hasSuffix(".swift") {
+    let src = (try? String(contentsOfFile: "Sources/BatteryTidemark/" + f, encoding: .utf8)) ?? ""
+    for m in src.matches(of: #/\bL\("((?:[^"\\]|\\.)*)"/#) {
+      used.append(String(m.1).replacing("\\\"", with: "\"").replacing("\\\\", with: "\\"))
+    }
+  }
+  check("the app's code uses keys (\(used.count) found)", used.count > 40)
+  let missing = Set(used).subtracting(en.keys)
+  check("every key the app uses is translated", missing.isEmpty, "\(missing.sorted())")
+
+  // Every phase, in English (exactly what helper 5 wrote) and in French.
+  let at1405 = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 14, minute: 5))!
+  let phases: [(Phase, String, String)] = [
+    (.disabled, "Paused: macOS manages charging", "En pause\(N): macOS gère la charge"),
+    (.onBattery, "On battery", "Sur batterie"),
+    (.charging(target: 80), "Charging to 80%", "Charge jusqu’à 80\(N)%"),
+    (.holding(percent: 80), "Holding at 80%: running on the charger", "Maintien à 80\(N)%\(N): le Mac fonctionne sur le chargeur"),
+    (.sailing(percent: 78, resumeAt: 75), "Sailing at 78%: charging resumes at 75%", "Sailing Mode à 78\(N)%\(N): la charge reprend à 75\(N)%"),
+    (.notCharging, "Not charging", "Pas en charge"),
+    (.fullyCharged, "Fully charged", "Charge complète"),
+    (.discharging(target: 80), "Discharging to 80%", "Décharge jusqu’à 80\(N)%"),
+    (.heatPaused(temperature: 41), "Charging paused (paused: battery 41 °C)", "Charge en pause (batterie à 41\(N)°C)"),
+    (.topUp(pluggedIn: true, heatPaused: nil), "Topping up to 100%", "Charge à 100\(N)% en cours"),
+    (.topUp(pluggedIn: true, heatPaused: 41), "Topping up to 100% (paused: battery 41 °C)", "Charge à 100\(N)% en pause (batterie à 41\(N)°C)"),
+    (.topUp(pluggedIn: false, heatPaused: nil), "Top up: plug in the charger", "Charge à 100\(N)%\(N): branchez le chargeur"),
+    (.topUp(pluggedIn: false, heatPaused: 41), "Top up: plug in the charger (paused: battery 41 °C)",
+     "Charge à 100\(N)%\(N): branchez le chargeur (en pause, batterie à 41\(N)°C)"),
+    (.calibrationDrain(target: 15), "Calibrating 1/3: draining to 15%", "Calibration 1/3\(N): décharge jusqu’à 15\(N)%"),
+    (.calibrationCharge(pluggedIn: true), "Calibrating 2/3: charging to 100%", "Calibration 2/3\(N): charge jusqu’à 100\(N)%"),
+    (.calibrationCharge(pluggedIn: false), "Calibrating 2/3: plug in the charger", "Calibration 2/3\(N): branchez le chargeur"),
+    (.calibrationHold(minutesLeft: 60), "Calibrating 3/3: holding at 100% (60 min left)", "Calibration 3/3\(N): maintien à 100\(N)% (encore 60\(N)min)"),
+    (.macCalibrating, "macOS is calibrating the battery: it charges to 100% and ignores limits until done",
+     "macOS calibre la batterie\(N): il la charge jusqu’à 100\(N)% et ignore les limites jusqu’à la fin"),
+    (.runOnBattery, "Running on battery (manual)", "Utilisation de la batterie (manuelle)"),
+    (.runOnBatteryStopped(floor: 10), "Run on battery: stopped at 10%", "Utiliser la batterie\(N): arrêt à 10\(N)%"),
+    (.waitingToSwitch(seconds: 12), "Waiting 12 s before switching the adapter", "Attente de 12\(N)s avant de basculer le chargeur"),
+    (.adapterPaused(until: at1405), "Adapter control paused until 14:05: the charger state kept changing",
+     "Contrôle du chargeur suspendu jusqu’à 14:05\(N): son état changeait sans cesse"),
+    (.noBattery, "No battery found", "Aucune batterie détectée"),
+    (.helperStopped, "Helper stopped", "Assistant de charge arrêté"),
+  ]
+  // The switch has no default: a new phase doesn't compile until it is named here, and then needs a row above.
+  func kind(_ p: Phase) -> String {
+    switch p {
+    case .disabled: "disabled"; case .onBattery: "onBattery"; case .charging: "charging"; case .holding: "holding"
+    case .sailing: "sailing"; case .notCharging: "notCharging"; case .fullyCharged: "fullyCharged"
+    case .discharging: "discharging"; case .heatPaused: "heatPaused"; case .topUp: "topUp"
+    case .calibrationDrain: "calibrationDrain"; case .calibrationCharge: "calibrationCharge"; case .calibrationHold: "calibrationHold"
+    case .macCalibrating: "macCalibrating"; case .runOnBattery: "runOnBattery"; case .runOnBatteryStopped: "runOnBatteryStopped"
+    case .waitingToSwitch: "waitingToSwitch"; case .adapterPaused: "adapterPaused"; case .noBattery: "noBattery"
+    case .helperStopped: "helperStopped"; case .unknown: "unknown"
+    }
+  }
+  check("every phase has a row", Set(phases.map { kind($0.0) }).count == 20)
+  var unknownKeys: [String] = []
+  let frStrings = Strings(lang: .fr) { k in if fr[k] == nil { unknownKeys.append(k) }; return fr[k] }
+  for (p, e, f) in phases {
+    let te = PhaseText.text(p, .english), tf = PhaseText.text(p, frStrings)
+    check("\(kind(p)): English and French", te == e && tf == f, "en \(te ?? "nil") | fr \(tf ?? "nil")")
+  }
+  check("every phase key is translated", unknownKeys.isEmpty, "\(unknownKeys)")
+  check("an unknown phase falls back to the helper's summary", PhaseText.text(.unknown, frStrings) == nil)
+
+  // The phase in status.json: round trip, a kind from a newer helper, and a helper 5 file without it.
+  let roundTrip = phases.allSatisfy { p in
+    (try? JSON.decoder().decode(Phase.self, from: JSON.encoder().encode(p.0))) == p.0
+  }
+  check("every phase survives status.json", roundTrip)
+  check("a phase from a newer helper reads as unknown",
+        (try? JSON.decoder().decode(Phase.self, from: Data(#"{"kind":"warpDrive","percent":3}"#.utf8))) == .unknown)
+  let v5 = #"{"helperVersion":5,"updated":2000000000,"mode":"normal","summary":"Holding at 80%: running on the charger","nativeTarget":"limit 80","adapterCut":false,"heatPaused":false,"adapterControl":true,"ledControl":true,"errors":[],"registeredLimit":80}"#
+  let s5 = try? JSON.decoder().decode(HelperStatus.self, from: Data(v5.utf8))
+  check("a helper 5 status file still reads, without a phase", s5 != nil && s5?.phase == nil && s5?.summary.hasPrefix("Holding") == true)
+  let v7 = v5.replacing(#""registeredLimit":80"#, with: #""registeredLimit":80,"phase":{"kind":"warpDrive"}"#)
+  check("a status file with an unknown phase still reads", (try? JSON.decoder().decode(HelperStatus.self, from: Data(v7.utf8)))?.phase == .unknown)
+
+  // Numbers and units.
+  let fe = Fmt(lang: .en), ff = Fmt(lang: .fr)
+  check("English numbers are unchanged", fe.percent(80) == "80%" && fe.celsius(30.46, decimals: 1) == "30.5 °C"
+        && fe.watts(9) == "9.0 W" && fe.watts(1.24, signed: true) == "+1.2 W" && fe.watts(-3.4, signed: true) == "-3.4 W"
+        && fe.duration(minutes: 65) == "1 h 5 min" && fe.milliampHours(4500) == "4500 mAh")
+  check("French numbers: decimal comma and no-break spaces", ff.percent(80) == "80\(N)%" && ff.celsius(30.46, decimals: 1) == "30,5\(N)°C"
+        && ff.watts(9.5) == "9,5\(N)W" && ff.watts(-3.4, signed: true) == "-3,4\(N)W" && ff.duration(minutes: 65) == "1\(N)h 5\(N)min")
+}
+
 print(failures == 0 ? "\nAll policy checks passed." : "\n\(failures) check(s) failed.")
 exit(failures == 0 ? 0 : 1)
