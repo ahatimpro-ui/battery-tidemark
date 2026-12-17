@@ -18,6 +18,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Support/Info.plist "$APP/Contents/"
 cp "$BIN/BatteryTidemark" "$APP/Contents/MacOS/"
 cp "$BIN/tidemark-helper" Support/install.sh Support/local.plateau.helper.plist build/AppIcon.icns "$APP/Contents/Resources/"
+# Translations: the app follows the language of macOS (English or French).
+plutil -lint -s Support/*.lproj/Localizable.strings
+cp -R Support/en.lproj Support/fr.lproj "$APP/Contents/Resources/"
 codesign --force --sign - "$APP/Contents/Resources/tidemark-helper"
 codesign --force --sign - "$APP"
 

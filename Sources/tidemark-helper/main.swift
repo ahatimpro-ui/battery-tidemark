@@ -166,7 +166,7 @@ final class Daemon {
 
   func tick(_ why: String) {
     loadConfig()
-    guard let b = BatteryReader.read() else { writeStatus(summary: "No battery found", decision: nil); return }
+    guard let b = BatteryReader.read() else { writeStatus(phase: .noBattery, decision: nil); return }
     let d = Policy.step(config: config, battery: b, state: &state)
     var errs: [String] = []
     if b.macCalibrating != macCalibrating {
@@ -191,15 +191,17 @@ final class Daemon {
     let line = "\(b.percent)% \(b.pluggedIn ? "AC" : "batt")\(b.charging ? " charging" : "") -> \(d.summary) [\(d.native), cut=\(d.adapterCut)]"
     if line != lastLogged { log("(\(why)) \(line)"); lastLogged = line }
     errs.forEach { log("error: \($0)") }
-    writeStatus(summary: d.summary, decision: d)
+    writeStatus(phase: d.phase, decision: d)
   }
 
-  func writeStatus(summary: String, decision: Decision?) {
-    let st = HelperStatus(helperVersion: tidemarkHelperVersion, updated: Date(), mode: state.mode.rawValue, summary: summary,
+  func writeStatus(phase: Phase, decision: Decision?) {
+    let st = HelperStatus(helperVersion: tidemarkHelperVersion, updated: Date(), mode: state.mode.rawValue,
+                          summary: PhaseText.english(phase),
                           nativeTarget: decision?.native.description ?? "-", adapterCut: decision?.adapterCut ?? false,
                           heatPaused: state.heatPaused, holdUntil: state.holdUntil,
                           adapterControl: hw.hasAdapterKey, ledControl: hw.hasLEDKey, errors: errors,
-                          sleepHeld: sleepGuard.held, registeredLimit: registeredLimit, macCalibrating: macCalibrating)
+                          sleepHeld: sleepGuard.held, registeredLimit: registeredLimit, macCalibrating: macCalibrating,
+                          phase: phase, lockoutUntil: state.lockoutUntil)
     if let data = try? JSON.encoder().encode(st) {
       FileManager.default.createFile(atPath: Paths.status + ".tmp", contents: data, attributes: [.posixPermissions: 0o644])
       _ = rename(Paths.status + ".tmp", Paths.status)
@@ -244,7 +246,7 @@ final class Daemon {
     sleepGuard.set(false)
     _ = hw.setLED(.system, force: true)
     // The macOS limit is deliberately kept: macOS enforces it even while the helper is not running.
-    writeStatus(summary: "Helper stopped", decision: nil)
+    writeStatus(phase: .helperStopped, decision: nil)
   }
 
   /// Full hand-back used by uninstall.

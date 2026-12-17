@@ -1,6 +1,6 @@
 import Foundation
 
-public let tidemarkHelperVersion = 5
+public let tidemarkHelperVersion = 6
 
 /// The app was first called Plateau. The helper's label and folders keep that name on purpose: an
 /// installed helper, its settings and the backup of the user's macOS charge settings stay where they are.
@@ -80,10 +80,16 @@ public struct HelperStatus: Codable, Equatable {
   public var registeredLimit: Int?
   /// macOS is running its own charge-to-full calibration and ignores every limit (helper 4+).
   public var macCalibrating: Bool?
+  /// `summary` in structured form, which the app puts into the user's language (helper 6+).
+  public var phase: Phase?
+  /// Adapter control is locked out until this time; `errors` then holds the English notice (helper 6+).
+  public var lockoutUntil: Date?
   public init(helperVersion: Int, updated: Date, mode: String, summary: String, nativeTarget: String, adapterCut: Bool,
               heatPaused: Bool, holdUntil: Date?, adapterControl: Bool, ledControl: Bool, errors: [String],
-              sleepHeld: Bool? = nil, registeredLimit: Int? = nil, macCalibrating: Bool? = nil) {
+              sleepHeld: Bool? = nil, registeredLimit: Int? = nil, macCalibrating: Bool? = nil,
+              phase: Phase? = nil, lockoutUntil: Date? = nil) {
     self.sleepHeld = sleepHeld; self.registeredLimit = registeredLimit; self.macCalibrating = macCalibrating
+    self.phase = phase; self.lockoutUntil = lockoutUntil
     self.helperVersion = helperVersion; self.updated = updated; self.mode = mode; self.summary = summary
     self.nativeTarget = nativeTarget; self.adapterCut = adapterCut; self.heatPaused = heatPaused; self.holdUntil = holdUntil
     self.adapterControl = adapterControl; self.ledControl = ledControl; self.errors = errors
