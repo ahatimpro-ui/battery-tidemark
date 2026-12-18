@@ -24,8 +24,9 @@ public struct PolicyState: Equatable {
   public var heatPaused = false
   public var heatPauseLevel: Int? = nil
   public var lastCommandID: String? = nil
-  /// The charge target last given to macOS.
-  public var target: Int? = nil
+  /// The last Sailing Mode target. While sailing, the target only follows the charge down; a target
+  /// from outside sailing (another limit, above the limit) is not kept, as it could sit below the charge.
+  public var sailingTarget: Int? = nil
   /// Sailing: the limit has been reached and the charge is drifting down; charging resumes below the band.
   public var sailingDown = false
   /// Adapter-switch protection: recent cut starts, last release, and a lockout if the switch keeps flipping.
@@ -123,11 +124,11 @@ public enum Policy {
       // Pause right where it is: a target at the current charge neither charges nor drains it.
       target = c.dischargeAboveLimit ? L : b.percent
     } else if s.sailingDown {
-      target = max(floor, min(s.target ?? L, b.percent, L))
+      target = max(floor, min(s.sailingTarget ?? L, b.percent, L))
     } else {
       target = L
     }
-    s.target = target
+    s.sailingTarget = s.sailingDown && b.percent <= L ? target : nil
     return target
   }
 
@@ -218,7 +219,7 @@ public enum Policy {
     }
 
     guard L < 100 else {
-      s.cut = nil; s.target = nil; s.sailingDown = false
+      s.cut = nil; s.sailingTarget = nil; s.sailingDown = false
       let phase: Phase = !b.pluggedIn ? .onBattery : b.charging ? .charging(target: 100) : (b.fullyCharged ? .fullyCharged : .notCharging)
       return Decision(native: heatAdjusted(.off), adapterCut: false, led: led(cut: false), phase: phase)
     }
