@@ -118,3 +118,8 @@
 "Charging paused: the battery is too warm." = "Charge en pause : la batterie est trop chaude.";
 "The charge limit isn't being applied. Open Battery Tidemark for details." = "La limite de charge n’est pas appliquée. Ouvrez Battery Tidemark pour le détail.";
 "Battery at %@." = "Batterie à %@.";
+
+/* Other charge limiters */
+"%@ is also running. Two charge limiters contradict each other: quit or uninstall one of them." = "%@ est aussi actif. Deux limiteurs de charge se contredisent : quittez ou désinstallez l’un des deux.";
+"%@ is installed: its helper can control charging even when the app is closed. Two charge limiters contradict each other: uninstall one of them." = "%@ est installé : son assistant peut contrôler la charge même quand l’app est fermée. Deux limiteurs de charge se contredisent : désinstallez l’un des deux.";
+"Ignore" = "Ignorer";

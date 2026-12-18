@@ -118,3 +118,8 @@
 "Charging paused: the battery is too warm." = "Charging paused: the battery is too warm.";
 "The charge limit isn't being applied. Open Battery Tidemark for details." = "The charge limit isn't being applied. Open Battery Tidemark for details.";
 "Battery at %@." = "Battery at %@.";
+
+/* Other charge limiters */
+"%@ is also running. Two charge limiters contradict each other: quit or uninstall one of them." = "%@ is also running. Two charge limiters contradict each other: quit or uninstall one of them.";
+"%@ is installed: its helper can control charging even when the app is closed. Two charge limiters contradict each other: uninstall one of them." = "%@ is installed: its helper can control charging even when the app is closed. Two charge limiters contradict each other: uninstall one of them.";
+"Ignore" = "Ignore";

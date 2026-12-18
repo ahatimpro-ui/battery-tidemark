@@ -15,10 +15,15 @@ final class AppModel: ObservableObject {
     didSet { if config != oldValue { scheduleSave() } }
   }
   let notifier = Notifier()
+  /// Other charge limiters on this Mac, minus the ones the user chose to ignore.
+  @Published var conflicts: [Conflict] = []
 
   private var timer: Timer?
   private var saveWork: DispatchWorkItem?
   private static let defaultsKey = "config"
+  private static let ignoredLimitersKey = "ignoredLimiters"
+  private var conflictTimer: Timer?
+  private var appsObservation: NSKeyValueObservation?
 
   init() {
     if let d = UserDefaults.standard.data(forKey: Self.defaultsKey), let c = try? JSON.decoder().decode(Config.self, from: d) {
@@ -34,6 +39,16 @@ final class AppModel: ObservableObject {
     }
     // Push current settings to the helper on launch.
     if helperInstalled { save() }
+    // Other charge limiters: now, whenever an app starts or quits, and every 5 minutes (a helper can be
+    // installed while its app is closed).
+    checkConflicts()
+    conflictTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+      Task { @MainActor in self?.checkConflicts() }
+    }
+    // Observe the list itself: macOS posts no launch or quit notification for menu bar apps, and limiters are menu bar apps.
+    appsObservation = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, _ in
+      Task { @MainActor in self?.checkConflicts() }
+    }
   }
 
   // MARK: Derived state
@@ -126,6 +141,26 @@ final class AppModel: ObservableObject {
       let (h, c) = (health, cond)
       await MainActor.run { self.appleHealth = h; self.condition = c }
     }
+  }
+
+  // MARK: Other charge limiters
+
+  func checkConflicts() {
+    let apps = NSWorkspace.shared.runningApplications.map {
+      RunningApp(name: $0.localizedName, bundleID: $0.bundleIdentifier, executable: $0.executableURL?.lastPathComponent)
+    }
+    let files = Conflicts.folders.flatMap { (try? FileManager.default.contentsOfDirectory(atPath: $0)) ?? [] }
+    let ignored = Set(UserDefaults.standard.stringArray(forKey: Self.ignoredLimitersKey) ?? [])
+    let found = Conflicts.detect(apps: apps, files: files).filter { !ignored.contains($0.id) }
+    if found != conflicts { conflicts = found }
+  }
+
+  /// Hides the warning for this limiter, also after Battery Tidemark restarts.
+  func ignore(_ c: Conflict) {
+    var ignored = UserDefaults.standard.stringArray(forKey: Self.ignoredLimitersKey) ?? []
+    if !ignored.contains(c.id) { ignored.append(c.id) }
+    UserDefaults.standard.set(ignored, forKey: Self.ignoredLimitersKey)
+    checkConflicts()
   }
 
   // MARK: Settings → helper
