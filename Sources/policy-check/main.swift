@@ -76,6 +76,34 @@ do {
   d = Policy.step(config: c, battery: bat(78), state: &s3, now: t0)
   check("plugged in inside the band: stays on the charger without charging", d.native == .limit(78) && !d.adapterCut, "\(d)")
 }
+print("Sailing Mode: a limit moved and moved back")
+do {
+  // 2026-12-18: at 80%, the slider went to 75% and back to 80% within a second. The target left by 75%
+  // (75, raised to the 78% floor) sat below the charge, and macOS drained the battery on the charger.
+  var c = Config(); c.sailing = 2
+  var c75 = c; c75.limit = 75
+  var s = PolicyState()
+  _ = Policy.step(config: c, battery: bat(80), state: &s, now: t0)
+  let down = Policy.step(config: c75, battery: bat(80), state: &s, now: t0.addingTimeInterval(1))
+  let back = Policy.step(config: c, battery: cutBat(80), state: &s, now: t0.addingTimeInterval(2))
+  check("80 → 75%: discharges to 75%", down.adapterCut && down.native == .limit(75), "\(down)")
+  check("back to 80% at 80%: holds at 80%, no drain", back.native == .limit(80) && !back.adapterCut
+        && back.phase == .holding(percent: 80), "\(back)")
+
+  // Moved down to 70% and back while sailing at 79%: holds at 79%, not at the 78% floor.
+  var c70 = c; c70.limit = 70
+  var s2 = PolicyState()
+  _ = Policy.step(config: c, battery: bat(80), state: &s2, now: t0)
+  _ = Policy.step(config: c, battery: bat(79), state: &s2, now: t0.addingTimeInterval(60))
+  _ = Policy.step(config: c70, battery: bat(79), state: &s2, now: t0.addingTimeInterval(61))
+  let back2 = Policy.step(config: c, battery: cutBat(79), state: &s2, now: t0.addingTimeInterval(62))
+  check("back to 80% at 79%: sails at 79%, no drain", back2.native == .limit(79) && !back2.adapterCut, "\(back2)")
+
+  // Normal sailing is unchanged: the target follows the charge down, and never up.
+  var s3 = PolicyState()
+  let seq = [80, 79, 80, 78].map { p in Policy.step(config: c, battery: bat(p), state: &s3, now: t0).native }
+  check("sailing still follows the charge down, never up", seq == [.limit(80), .limit(79), .limit(79), .limit(80)], "\(seq)")
+}
 print("macOS calibration (charge to full)")
 do {
   var s = PolicyState(); let c = Config()
