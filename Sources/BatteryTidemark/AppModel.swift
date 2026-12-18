@@ -23,6 +23,7 @@ final class AppModel: ObservableObject {
   private static let defaultsKey = "config"
   private static let ignoredLimitersKey = "ignoredLimiters"
   private var conflictTimer: Timer?
+  private var appsObservation: NSKeyValueObservation?
 
   init() {
     if let d = UserDefaults.standard.data(forKey: Self.defaultsKey), let c = try? JSON.decoder().decode(Config.self, from: d) {
@@ -44,10 +45,9 @@ final class AppModel: ObservableObject {
     conflictTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
       Task { @MainActor in self?.checkConflicts() }
     }
-    for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
-      NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-        Task { @MainActor in self?.checkConflicts() }
-      }
+    // Observe the list itself: macOS posts no launch or quit notification for menu bar apps, and limiters are menu bar apps.
+    appsObservation = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, _ in
+      Task { @MainActor in self?.checkConflicts() }
     }
   }
 
