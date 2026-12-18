@@ -428,5 +428,30 @@ do {
   check("every notification text is translated", missing.isEmpty, "\(missing)")
 }
 
+print("Other charge limiters")
+do {
+  func app(_ name: String?, _ id: String? = nil, exe: String? = nil) -> RunningApp { RunningApp(name: name, bundleID: id, executable: exe) }
+  func names(_ c: [Conflict]) -> [String] { c.map { "\($0.name)\($0.running ? "" : " (installed)")" } }
+
+  check("a running app named AlDente", names(Conflicts.detect(apps: [app("AlDente")], files: [])) == ["AlDente"])
+  check("found by bundle ID or executable too",
+        names(Conflicts.detect(apps: [app("Helper", "com.example.aldente-pro"), app(nil, exe: "BatFi")], files: [])) == ["AlDente", "BatFi"])
+  check("a helper installed with its app closed",
+        names(Conflicts.detect(apps: [], files: ["com.example.AlDente-Pro.helper"])) == ["AlDente (installed)"])
+  check("app and helper: one warning, shown as running",
+        names(Conflicts.detect(apps: [app("AlDente")], files: ["com.example.aldente.helper.plist"])) == ["AlDente"])
+  let all = names(Conflicts.detect(apps: [], files: ["x.batfi.helper", "Energiza.app", "battopt", "me.example.batterytoolkitd",
+                                                     "battery-toolkit", "OpenDente", "cc.example.batt.plist"]))
+  check("every pattern of the brief", all == ["BatFi (installed)", "batt (installed)", "Battery Toolkit (installed)",
+                                              "BattOpt (installed)", "Energiza (installed)", "OpenDente (installed)"], "\(all)")
+  check("batt: the app or program itself", names(Conflicts.detect(apps: [app("batt"), app("x", exe: "batt")], files: [])) == ["batt"])
+  let notLimiters = Conflicts.detect(
+    apps: [app("Battery Tidemark", "local.plateau.app", exe: "BatteryTidemark"), app("Battery Monitor", "com.example.batterymonitor"),
+           app("batterySaver"), app("Batteries"), app("Combat Training", exe: "combatt")],
+    files: ["local.plateau.helper", "local.plateau.helper.plist", "com.example.batterymonitor.plist", "com.example.batterysaver.helper",
+            "com.microsoft.autoupdate.helper", "com.wacom.UpdateHelper.plist", "Wacom_IOManager.app"])
+  check("no false positives (Battery Tidemark, Battery Monitor, batterySaver…)", notLimiters.isEmpty, "\(names(notLimiters))")
+}
+
 print(failures == 0 ? "\nAll policy checks passed." : "\n\(failures) check(s) failed.")
 exit(failures == 0 ? 0 : 1)

@@ -7,6 +7,7 @@ struct PanelView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       header
+      ForEach(m.conflicts, id: \.id) { conflictCard($0) }
       if !m.helperInstalled || m.helperOutdated { installCard }
       else if !m.helperAlive { warning(L("The helper isn't responding. Try reinstalling it from the menu below.")) }
       if !m.errors.isEmpty, m.helperAlive { warning(m.errors.joined(separator: "\n")) }
@@ -47,6 +48,22 @@ struct PanelView: View {
           .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Button(m.helperOutdated ? L("Update helper…") : L("Install helper…")) { m.installHelper() }
           .buttonStyle(.borderedProminent)
+      }
+    }
+  }
+
+  /// Another charge limiter is on this Mac.
+  private func conflictCard(_ c: Conflict) -> some View {
+    Card {
+      HStack(alignment: .top, spacing: 8) {
+        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        VStack(alignment: .leading, spacing: 6) {
+          Text(c.running
+               ? L("%@ is also running. Two charge limiters contradict each other: quit or uninstall one of them.", c.name)
+               : L("%@ is installed: its helper can control charging even when the app is closed. Two charge limiters contradict each other: uninstall one of them.", c.name))
+            .font(.callout).fixedSize(horizontal: false, vertical: true)
+          Button(L("Ignore")) { m.ignore(c) }.controlSize(.small)
+        }
       }
     }
   }
