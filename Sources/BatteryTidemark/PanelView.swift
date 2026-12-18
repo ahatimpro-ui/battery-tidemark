@@ -178,6 +178,7 @@ struct PanelView: View {
           Button(L("Install helper…")) { m.installHelper() }
         }
         Divider()
+        SettingsMenuItem()
         Button(L("Open Battery Settings")) {
           NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension")!)
         }

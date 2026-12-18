@@ -311,5 +311,94 @@ do {
         && ff.watts(9.5) == "9,5\(N)W" && ff.watts(-3.4, signed: true) == "-3,4\(N)W" && ff.duration(minutes: 65) == "1\(N)h 5\(N)min")
 }
 
+print("Notifications")
+do {
+  /// One reading: percent, charger plugged in, phase; seconds since the start.
+  func snap(_ p: Int, _ charger: Bool = true, _ phase: Phase? = nil, mode: Mode = .normal) -> NotificationSnapshot {
+    var s = NotificationSnapshot(percent: p, charger: charger); s.phase = phase; s.mode = mode; return s
+  }
+  /// Feeds readings 3 s apart (or at the given seconds) and returns every alert sent.
+  func run(_ readings: [NotificationSnapshot], at times: [TimeInterval]? = nil, settings: NotificationSettings = NotificationSettings(),
+           state: inout NotificationState) -> [NotificationAlert] {
+    var out: [NotificationAlert] = []
+    for (i, r) in readings.enumerated() {
+      out += NotificationEvents.detect(r, settings: settings, now: t0.addingTimeInterval(times?[i] ?? Double(i) * 3), state: &state)
+    }
+    return out
+  }
+  func run(_ readings: [NotificationSnapshot], at times: [TimeInterval]? = nil, settings: NotificationSettings = NotificationSettings()) -> [NotificationAlert] {
+    var s = NotificationState(); return run(readings, at: times, settings: settings, state: &s)
+  }
+  let hold = Phase.holding(percent: 80), charge = Phase.charging(target: 80)
+
+  check("nothing at launch, whatever is going on", run([snap(80, true, hold)]).isEmpty
+        && run([{ var s = snap(80, true, hold); s.macCalibrating = true; s.heatPaused = true; s.limitProblem = true; return s }()]).isEmpty)
+  check("limit reached after charging", run([snap(79, true, charge), snap(80, true, hold)]) == [.limitReached(percent: 80)])
+  check("limit reached after Automatic Discharge", run([snap(81, true, .discharging(target: 80)), snap(80, true, hold)]) == [.limitReached(percent: 80)])
+  check("plugged in at the limit: no notification", run([snap(80, false, .onBattery), snap(80, true, hold)]).isEmpty)
+  check("a Sailing Mode cycle sends nothing",
+        run([snap(80, true, hold), snap(79, true, .sailing(percent: 79, resumeAt: 75)), snap(75, true, charge), snap(80, true, hold)]).isEmpty)
+  check("plugged in inside the Sailing band, then charging: nothing",
+        run([snap(80, true, hold), snap(77, false, .onBattery), snap(77, true, .sailing(percent: 77, resumeAt: 75)),
+             snap(75, true, charge), snap(80, true, hold)]).isEmpty)
+  check("plugged in below the band: limit reached",
+        run([snap(80, true, hold), snap(60, false, .onBattery), snap(60, true, charge), snap(80, true, hold)]) == [.limitReached(percent: 80)])
+  do {
+    var st = NotificationState()
+    let cycle = [snap(79, true, charge), snap(80, true, hold), snap(70, false, .onBattery), snap(70, true, charge), snap(80, true, hold)]
+    let twice = run(cycle, at: [0, 3, 6, 9, 12], state: &st)
+    let later = run([snap(70, false, .onBattery), snap(70, true, charge), snap(80, true, hold)], at: [700, 703, 706], state: &st)
+    check("the same notification at most once in 10 minutes", twice == [.limitReached(percent: 80)] && later == [.limitReached(percent: 80)])
+  }
+  check("Top Up finished", run([snap(99, true, .topUp(pluggedIn: true, heatPaused: nil), mode: .topUp), snap(100, true, hold)]) == [.topUpDone])
+  check("Top Up cancelled: nothing", run([snap(90, true, .topUp(pluggedIn: true, heatPaused: nil), mode: .topUp), snap(90, true, .discharging(target: 80))]).isEmpty)
+  check("charger unplugged during Top Up", run([snap(90, true, nil, mode: .topUp), snap(90, false, nil, mode: .topUp)]) == [.chargerUnplugged(calibrating: false)])
+  check("charger unplugged during a calibration", run([snap(50, true, nil, mode: .calibrateCharge), snap(50, false, nil, mode: .calibrateCharge)])
+        == [.chargerUnplugged(calibrating: true)])
+  check("charger unplugged otherwise: nothing", run([snap(80, true, hold), snap(80, false, .onBattery)]).isEmpty)
+  do {
+    var a = snap(80, true, hold), b = a; b.macCalibrating = true
+    var c = a; c.heatPaused = true; c.temperature = 41
+    check("macOS starts calibrating", run([a, b]) == [.macCalibrating])
+    check("heat pause starts", run([a, c]) == [.heatPaused(temperature: 41)])
+    a.limitProblem = false; b = a; b.limitProblem = true
+    check("a problem is reported once it has lasted a minute", run([a, b, b], at: [0, 3, 50]).isEmpty && run([a, b, b, b], at: [0, 3, 64, 70]) == [.limitProblem])
+    check("a problem already there at launch isn't reported", run([b, b, b], at: [0, 70, 200]).isEmpty)
+  }
+  var low = NotificationSettings(); low.set(.lowBattery, true); low.lowBatteryThreshold = 15
+  check("low battery is off by default", run([snap(16, false), snap(15, false)]).isEmpty)
+  check("low battery: once when crossing the threshold, on battery only",
+        run([snap(16, false), snap(15, false), snap(14, false)], settings: low) == [.lowBattery(percent: 15)]
+        && run([snap(16, true), snap(15, true)], settings: low).isEmpty)
+  var off = NotificationSettings(); off.set(.limitReached, false)
+  check("a notification turned off is never sent", run([snap(79, true, charge), snap(80, true, hold)], settings: off).isEmpty)
+  check("settings from an older version read with defaults",
+        (try? JSONDecoder().decode(NotificationSettings.self, from: Data("{}".utf8))) == NotificationSettings())
+
+  // Texts, in English and French.
+  let N = "\u{a0}"
+  let fr = NSDictionary(contentsOfFile: "Support/fr.lproj/Localizable.strings") as? [String: String] ?? [:]
+  var missing: [String] = []
+  let frS = Strings(lang: .fr) { k in if fr[k] == nil { missing.append(k) }; return fr[k] }
+  let texts: [(NotificationAlert, String, String)] = [
+    (.limitReached(percent: 80), "Battery at 80%: your Mac is running on the charger.", "Batterie à 80\(N)%\(N): votre Mac fonctionne sur le chargeur."),
+    (.topUpDone, "Battery charged to 100%.", "Batterie chargée à 100\(N)%."),
+    (.chargerUnplugged(calibrating: false), "Charger unplugged: charging to 100% is paused.", "Chargeur débranché\(N): la charge à 100\(N)% est en pause."),
+    (.chargerUnplugged(calibrating: true), "Charger unplugged: plug it back in so the calibration can finish.",
+     "Chargeur débranché\(N): rebranchez-le pour que la calibration puisse se terminer."),
+    (.macCalibrating, "macOS is calibrating the battery: it will charge to 100%.", "macOS calibre la batterie\(N): elle va charger jusqu’à 100\(N)%."),
+    (.heatPaused(temperature: 41), "Charging paused: battery at 41 °C.", "Charge en pause\(N): batterie à 41\(N)°C."),
+    (.heatPaused(temperature: nil), "Charging paused: the battery is too warm.", "Charge en pause\(N): la batterie est trop chaude."),
+    (.limitProblem, "The charge limit isn't being applied. Open Battery Tidemark for details.",
+     "La limite de charge n’est pas appliquée. Ouvrez Battery Tidemark pour le détail."),
+    (.lowBattery(percent: 15), "Battery at 15%.", "Batterie à 15\(N)%."),
+  ]
+  for (a, e, f) in texts {
+    let te = NotificationText.body(a, .english), tf = NotificationText.body(a, frS)
+    check("notification \(a.event.rawValue): English and French", te == e && tf == f, "en \(te) | fr \(tf)")
+  }
+  check("every notification text is translated", missing.isEmpty, "\(missing)")
+}
+
 print(failures == 0 ? "\nAll policy checks passed." : "\n\(failures) check(s) failed.")
 exit(failures == 0 ? 0 : 1)

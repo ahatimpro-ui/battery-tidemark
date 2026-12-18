@@ -14,6 +14,7 @@ final class AppModel: ObservableObject {
   @Published var config: Config {
     didSet { if config != oldValue { scheduleSave() } }
   }
+  let notifier = Notifier()
 
   private var timer: Timer?
   private var saveWork: DispatchWorkItem?
@@ -83,6 +84,24 @@ final class AppModel: ObservableObject {
     if let d = FileManager.default.contents(atPath: Paths.status), let s = try? JSON.decoder().decode(HelperStatus.self, from: d) {
       if s != status { status = s }
     } else if status != nil { status = nil }
+    if let b = battery { notifier.observe(reading(b)) }
+  }
+
+  /// What the notifications look at.
+  private func reading(_ b: BatteryInfo) -> NotificationSnapshot {
+    var r = NotificationSnapshot(percent: b.percent, charger: b.adapterAttached)
+    r.fullyCharged = b.fullyCharged
+    r.temperature = b.temperature.map { Int($0.rounded()) }
+    if let s = status, helperAlive {
+      r.phase = s.phase
+      r.mode = Mode(rawValue: s.mode)
+      r.macCalibrating = s.macCalibrating ?? false
+      r.heatPaused = s.heatPaused
+    }
+    // The lockout notice isn't a failure: the limit still holds, only the adapter switch is paused.
+    let failures = status.map { s in s.errors.filter { e in s.lockoutUntil.map { e != Policy.lockoutSummary($0) } ?? true } } ?? []
+    r.limitProblem = helperInstalled && config.enabled && (!helperAlive || !failures.isEmpty)
+    return r
   }
 
   func loadHealth() {

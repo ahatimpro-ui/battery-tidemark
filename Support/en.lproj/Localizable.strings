@@ -91,3 +91,30 @@
 "Adapter control paused until %@: the charger state kept changing" = "Adapter control paused until %@: the charger state kept changing";
 "No battery found" = "No battery found";
 "Helper stopped" = "Helper stopped";
+
+/* Settings window */
+"Settings…" = "Settings…";
+"Notifications" = "Notifications";
+"Send a notification for these events:" = "Send a notification for these events:";
+"Charge limit reached" = "Charge limit reached";
+"Charge to %@ finished" = "Charge to %@ finished";
+"Charger unplugged during a charge to %@ or a calibration" = "Charger unplugged during a charge to %@ or a calibration";
+"macOS starts calibrating the battery" = "macOS starts calibrating the battery";
+"Charging paused by heat protection" = "Charging paused by heat protection";
+"Charge limit not applied, or helper stopped" = "Charge limit not applied, or helper stopped";
+"Low battery" = "Low battery";
+"Notifications are turned off for Battery Tidemark in System Settings." = "Notifications are turned off for Battery Tidemark in System Settings.";
+"Open Notification Settings" = "Open Notification Settings";
+"macOS asks for permission the first time Battery Tidemark sends a notification." = "macOS asks for permission the first time Battery Tidemark sends a notification.";
+"Allow Notifications…" = "Allow Notifications…";
+
+/* Notifications (TidemarkCore/Notifications.swift) */
+"Battery at %@: your Mac is running on the charger." = "Battery at %@: your Mac is running on the charger.";
+"Battery charged to %@." = "Battery charged to %@.";
+"Charger unplugged: charging to %@ is paused." = "Charger unplugged: charging to %@ is paused.";
+"Charger unplugged: plug it back in so the calibration can finish." = "Charger unplugged: plug it back in so the calibration can finish.";
+"macOS is calibrating the battery: it will charge to %@." = "macOS is calibrating the battery: it will charge to %@.";
+"Charging paused: battery at %@." = "Charging paused: battery at %@.";
+"Charging paused: the battery is too warm." = "Charging paused: the battery is too warm.";
+"The charge limit isn't being applied. Open Battery Tidemark for details." = "The charge limit isn't being applied. Open Battery Tidemark for details.";
+"Battery at %@." = "Battery at %@.";
