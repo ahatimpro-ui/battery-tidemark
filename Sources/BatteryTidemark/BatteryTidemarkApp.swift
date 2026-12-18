@@ -27,5 +27,9 @@ struct BatteryTidemarkApp: App {
       Text(model.menuText)
     }
     .menuBarExtraStyle(.window)
+
+    Settings {
+      SettingsView().environmentObject(model.notifier)
+    }
   }
 }
