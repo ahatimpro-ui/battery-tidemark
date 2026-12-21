@@ -40,8 +40,9 @@ public struct Fmt {
     return lang == .fr ? s.replacingOccurrences(of: ".", with: ",") : s
   }
   public func celsius(_ t: Double, decimals: Int = 0) -> String { number(t, decimals: decimals) + unitSpace + "°C" }
-  public func watts(_ w: Double, signed: Bool = false) -> String {
-    (signed && w >= 0 ? "+" : "") + number(w, decimals: 1) + unitSpace + "W"
+  /// "52.0 W"; `compact` drops the decimal from 10 W up ("52 W"), for a line that is short of room.
+  public func watts(_ w: Double, signed: Bool = false, compact: Bool = false) -> String {
+    (signed && w >= 0 ? "+" : "") + number(w, decimals: compact && abs(w) >= 10 ? 0 : 1) + unitSpace + "W"
   }
   public func milliampHours(_ n: Int) -> String { "\(n)" + unitSpace + "mAh" }
   public func seconds(_ s: Int) -> String { "\(s)" + unitSpace + "s" }

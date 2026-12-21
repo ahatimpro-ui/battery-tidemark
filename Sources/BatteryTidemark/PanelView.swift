@@ -252,16 +252,23 @@ struct ActionButton: View {
 struct PowerFlow: View {
   let b: BatteryInfo
   var body: some View {
+    // Four values can overflow the line, mostly in French ("52,0 W"): then show whole watts rather than cut the time.
+    ViewThatFits(in: .horizontal) {
+      line(compact: false)
+      line(compact: true)
+    }
+    .font(.caption).foregroundStyle(.secondary)
+  }
+  private func line(compact: Bool) -> some View {
     let w = b.batteryWatts
-    HStack(spacing: 8) {
-      if b.pluggedIn, b.systemInMW > 0 { flow("powerplug", Loc.fmt.watts(Double(b.systemInMW) / 1000)) }
-      if b.systemLoadMW > 0 { flow("laptopcomputer", Loc.fmt.watts(Double(b.systemLoadMW) / 1000)) }
-      if abs(w) >= 0.1 { flow(w > 0 ? "arrow.up.circle" : "arrow.down.circle", Loc.fmt.watts(w, signed: true)) }
+    return HStack(spacing: 8) {
+      if b.pluggedIn, b.systemInMW > 0 { flow("powerplug", Loc.fmt.watts(Double(b.systemInMW) / 1000, compact: compact)) }
+      if b.systemLoadMW > 0 { flow("laptopcomputer", Loc.fmt.watts(Double(b.systemLoadMW) / 1000, compact: compact)) }
+      if abs(w) >= 0.1 { flow(w > 0 ? "arrow.up.circle" : "arrow.down.circle", Loc.fmt.watts(w, signed: true, compact: compact)) }
       if let mins = b.minutesRemaining, b.charging || !b.pluggedIn {
         flow("clock", Loc.fmt.duration(minutes: mins))
       }
     }
-    .font(.caption).foregroundStyle(.secondary)
   }
   private func flow(_ symbol: String, _ text: String) -> some View {
     HStack(spacing: 2) { Image(systemName: symbol); Text(text).monospacedDigit() }

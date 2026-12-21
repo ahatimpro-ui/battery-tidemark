@@ -337,6 +337,10 @@ do {
         && fe.duration(minutes: 65) == "1 h 5 min" && fe.milliampHours(4500) == "4500 mAh")
   check("French numbers: decimal comma and no-break spaces", ff.percent(80) == "80\(N)%" && ff.celsius(30.46, decimals: 1) == "30,5\(N)°C"
         && ff.watts(9.5) == "9,5\(N)W" && ff.watts(-3.4, signed: true) == "-3,4\(N)W" && ff.duration(minutes: 65) == "1\(N)h 5\(N)min")
+  check("compact watts: whole from 10 W, a decimal below", ff.watts(52.04, compact: true) == "52\(N)W"
+        && ff.watts(36.7, signed: true, compact: true) == "+37\(N)W" && ff.watts(-12.4, signed: true, compact: true) == "-12\(N)W"
+        && ff.watts(9.5, compact: true) == "9,5\(N)W" && ff.watts(0.4, signed: true, compact: true) == "+0,4\(N)W"
+        && fe.watts(52.04, compact: true) == "52 W")
 }
 
 print("Notifications")
